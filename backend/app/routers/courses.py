@@ -120,10 +120,10 @@ def list_sources(course_id: str):
     return [_row_to_source(r) for r in DB.list_sources(course_id)]
 
 
-@router.post("/api/courses/{course_id}/sources", response_model=Source, status_code=201)
+@router.post("/api/courses/{course_id}/sources", response_model=list[Source], status_code=201)
 async def add_source(
     course_id: str,
-    file: Optional[UploadFile] = File(None),
+    files: Optional[list[UploadFile]] = File(None),
     kind: Optional[str] = Form(None),
     group: Optional[str] = Form(None),
     exam_year: Optional[str] = Form(None),
@@ -140,28 +140,31 @@ async def add_source(
         data = _json.loads(json_payload)
         payload = AddRichSourceInput(**data)
         if payload.kind == "link" and payload.url:
-            return await process_link(course_id, payload.title, payload.url, payload.group)
+            return [await process_link(course_id, payload.title, payload.url, payload.group)]
         if payload.pastedText:
-            return (await process_paste(course_id, payload.title, payload.pastedText, payload.kind, payload.group))[0]
+            return [(await process_paste(course_id, payload.title, payload.pastedText, payload.kind, payload.group))[0]]
         raise HTTPException(status_code=400, detail="Rich source needs a url or pastedText")
 
-    if not file:
+    if not files:
         raise HTTPException(status_code=400, detail="No file or JSON payload provided")
 
-    resolved_kind = kind or _infer_kind(file.filename)
-    contents = await file.read()
+    sources: list[Source] = []
     import tempfile
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file.filename).suffix if file.filename else "")
-    tmp.write(contents)
-    tmp.close()
-    tmp_path = Path(tmp.name)
+    for file in files:
+        resolved_kind = kind or _infer_kind(file.filename)
+        contents = await file.read()
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file.filename).suffix if file.filename else "")
+        tmp.write(contents)
+        tmp.close()
+        tmp_path = Path(tmp.name)
 
-    try:
-        source, _section = await process_file(course_id, tmp_path, file.filename or "upload", resolved_kind, group)
-    finally:
-        tmp_path.unlink(missing_ok=True)
+        try:
+            source, _section = await process_file(course_id, tmp_path, file.filename or "upload", resolved_kind, group)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+        sources.append(source)
 
-    return source
+    return sources
 
 
 @router.patch("/api/courses/{course_id}/sources/{source_id}", response_model=Source)

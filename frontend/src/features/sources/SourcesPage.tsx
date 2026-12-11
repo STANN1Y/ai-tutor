@@ -49,7 +49,7 @@ export function SourcesPage() {
 
   const [addTab, setAddTab] = useState<AddTab>('file');
   const [dropping, setDropping] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [fileKind, setFileKind] = useState<SourceKind | ''>('');
   const [groupOverride, setGroupOverride] = useState<SourceGroup | ''>('');
   const [examYear, setExamYear] = useState('');
@@ -91,7 +91,7 @@ export function SourcesPage() {
   });
 
   const addFileMutation = useMutation({
-    mutationFn: (selected: File) =>
+    mutationFn: (selected: File[]) =>
       api.courses.addSource(id!, selected, {
         kind: fileKind || undefined,
         group: groupOverride || undefined,
@@ -100,7 +100,7 @@ export function SourcesPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sources', id] });
-      setFile(null);
+      setFiles([]);
       setFileKind('');
       setGroupOverride('');
       setExamYear('');
@@ -149,17 +149,21 @@ export function SourcesPage() {
       return;
     }
     setFormError(null);
-    setFile(candidate);
+    setFiles(prev => [...prev, candidate]);
   };
 
   const handleDrop = (event: React.DragEvent) => {
     event.preventDefault();
     setDropping(false);
-    acceptFile(event.dataTransfer.files[0]);
+    for (const file of event.dataTransfer.files) {
+      acceptFile(file);
+    }
   };
 
   const handleSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    acceptFile(event.target.files?.[0]);
+    for (const file of event.target.files ?? []) {
+      acceptFile(file);
+    }
     event.target.value = '';
   };
 
@@ -306,6 +310,7 @@ export function SourcesPage() {
               type="file"
               id="file-upload"
               accept=".pdf,.ppt,.pptx,.txt,.md,.doc,.docx,.csv"
+              multiple
               onChange={handleSelect}
               className="sr-only"
               aria-label={t('dropTitle')}
@@ -322,35 +327,39 @@ export function SourcesPage() {
               <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
               </svg>
-              <span className={styles.dropTitle}>{t('dropTitle')}</span>
+              <span className={styles.dropTitle}>{files.length > 0 ? t('filesSelected', { count: files.length }) : t('dropTitle')}</span>
               <span className={styles.dropHint}>{t('dropHint')}</span>
             </button>
 
-            {file && (
+            {files.length > 0 && (
               <div className={styles.stagedBox}>
-                <div className={styles.fileRow}>
-                  <div className={styles.fileInfo}>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                    <div>
-                      <p className={styles.fileName}>{file.name}</p>
-                      <p className={styles.fileSize}>{(file.size / 1024 / 1024).toFixed(2)} MB</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.remove}
-                    onClick={() => setFile(null)}
-                    aria-label={t('removeSelectedFile')}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                </div>
+                <ul className={styles.fileList}>
+                  {files.map((file, idx) => (
+                    <li key={idx} className={styles.fileRow}>
+                      <div className={styles.fileInfo}>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                          <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                        <div>
+                          <p className={styles.fileName}>{file.name}</p>
+                          <p className={styles.fileSize}>{(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.remove}
+                        onClick={() => setFiles(prev => prev.filter((_, i) => i !== idx))}
+                        aria-label={t('removeFile')}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
 
                 <div className={styles.metaGrid}>
                   <Select
@@ -402,10 +411,10 @@ export function SourcesPage() {
                 )}
 
                 <div className={styles.actions}>
-                  <Button onClick={() => addFileMutation.mutate(file)} loading={addFileMutation.isPending}>
+                  <Button onClick={() => addFileMutation.mutate([...files])} loading={addFileMutation.isPending}>
                     {t('addToCourse')}
                   </Button>
-                  <Button variant="ghost" onClick={() => setFile(null)} disabled={addFileMutation.isPending}>
+                  <Button variant="ghost" onClick={() => setFiles([])} disabled={addFileMutation.isPending}>
                     {t('cancel')}
                   </Button>
                 </div>

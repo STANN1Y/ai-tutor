@@ -70,7 +70,7 @@ export const api = {
     listSources: (courseId: string) => fetchJson<Source[]>(`/courses/${courseId}/sources`),
     addSource: (
       courseId: string,
-      file: File,
+      files: File[],
       meta?: {
         kind?: SourceKind;
         group?: SourceGroup;
@@ -79,12 +79,14 @@ export const api = {
       }
     ) => {
       const form = new FormData();
-      form.append('file', file);
+      for (const file of files) {
+        form.append('files', file);
+      }
       if (meta?.kind) form.append('kind', meta.kind);
       if (meta?.group) form.append('group', meta.group);
       if (meta?.examYear) form.append('examYear', meta.examYear);
       if (meta?.examType) form.append('examType', meta.examType);
-      return fetchJson<Source>(`/courses/${courseId}/sources`, {
+      return fetchJson<Source[]>(`/courses/${courseId}/sources`, {
         method: 'POST',
         body: form,
       });

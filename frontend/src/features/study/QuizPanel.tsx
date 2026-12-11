@@ -92,16 +92,18 @@ export function QuizPanel({ courseId, scope, hasScope, onOpenCitation }: QuizPan
       </div>
 
       <div className={styles.quizConfigGrid}>
-        <Select
+        <Field
           label={t('questionCountLabel')}
+          type="number"
+          min="1"
+          max="50"
           value={String(count)}
-          onChange={e => setCount(Number(e.target.value))}
+          onChange={e => {
+            const n = Number(e.target.value);
+            if (!isNaN(n) && n >= 1 && n <= 50) setCount(n);
+          }}
           disabled={mutation.isPending}
-        >
-          <option value="3">3</option>
-          <option value="5">5</option>
-          <option value="8">8</option>
-        </Select>
+        />
 
         <Select
           label={t('questionTypeLabel')}

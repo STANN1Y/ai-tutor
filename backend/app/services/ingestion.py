@@ -115,7 +115,7 @@ async def process_file(
     used_sections = {name[:-3] for name in before}
 
     status, note = convert_file(
-        file_path, Path(settings.DATA_ROOT), course_id, None, used_sections
+        file_path, course_dir, course_id, None, used_sections
     )
     if status != "ok":
         raise RuntimeError(f"Conversion failed: {note}")
@@ -200,7 +200,29 @@ async def process_file(
             conn.commit()
         section["prompt"] = prompt
 
-    source_out = Source(**{k: source[k] for k in Source.model_fields if k in source})
+    source_out = Source(
+        id=source["id"],
+        title=source["title"],
+        titleAr=source.get("title_ar"),
+        kind=source["kind"],
+        group=source["group"],
+        autoGroup=source["auto_group"],
+        needsReview=bool(source.get("needs_review")),
+        reviewReason=source.get("review_reason"),
+        reviewReasonAr=source.get("review_reason_ar"),
+        processingState=source.get("processing_state") or "ready",
+        pages=source.get("pages"),
+        chapters=DB.json_loads(source.get("chapters"), []),
+        examYear=source.get("exam_year"),
+        examType=source.get("exam_type"),
+        examTypeAr=source.get("exam_type_ar"),
+        url=source.get("url"),
+        pastedText=source.get("pasted_text"),
+        originalFileName=source.get("original_file_name"),
+        originalSize=source.get("original_size"),
+        sectionIds=DB.json_loads(source.get("section_ids"), []),
+        addedAt=source["added_at"],
+    )
     section_out = Section(
         id=section["id"],
         title=section["title"],
@@ -306,7 +328,29 @@ async def process_paste(
             conn.commit()
         section["prompt"] = prompt
 
-    source_out = Source(**{k: source[k] for k in Source.model_fields if k in source})
+    source_out = Source(
+        id=source["id"],
+        title=source["title"],
+        titleAr=source.get("title_ar"),
+        kind=source["kind"],
+        group=source["group"],
+        autoGroup=source["auto_group"],
+        needsReview=bool(source.get("needs_review")),
+        reviewReason=source.get("review_reason"),
+        reviewReasonAr=source.get("review_reason_ar"),
+        processingState=source.get("processing_state") or "ready",
+        pages=source.get("pages"),
+        chapters=DB.json_loads(source.get("chapters"), []),
+        examYear=source.get("exam_year"),
+        examType=source.get("exam_type"),
+        examTypeAr=source.get("exam_type_ar"),
+        url=source.get("url"),
+        pastedText=source.get("pasted_text"),
+        originalFileName=source.get("original_file_name"),
+        originalSize=source.get("original_size"),
+        sectionIds=DB.json_loads(source.get("section_ids"), []),
+        addedAt=source["added_at"],
+    )
     section_out = Section(
         id=section["id"],
         title=section["title"],
@@ -353,7 +397,29 @@ async def process_link(
         "added_at": _now(),
     }
     DB.create_source(source)
-    return Source(**{k: source[k] for k in Source.model_fields if k in source})
+    return Source(
+        id=source["id"],
+        title=source["title"],
+        titleAr=source.get("title_ar"),
+        kind=source["kind"],
+        group=source["group"],
+        autoGroup=source["auto_group"],
+        needsReview=bool(source.get("needs_review")),
+        reviewReason=source.get("review_reason"),
+        reviewReasonAr=source.get("review_reason_ar"),
+        processingState=source.get("processing_state") or "ready",
+        pages=source.get("pages"),
+        chapters=DB.json_loads(source.get("chapters"), []),
+        examYear=source.get("exam_year"),
+        examType=source.get("exam_type"),
+        examTypeAr=source.get("exam_type_ar"),
+        url=source.get("url"),
+        pastedText=source.get("pasted_text"),
+        originalFileName=source.get("original_file_name"),
+        originalSize=source.get("original_size"),
+        sectionIds=DB.json_loads(source.get("section_ids"), []),
+        addedAt=source["added_at"],
+    )
 
 
 def seed_from_processed_md() -> list[dict]:
