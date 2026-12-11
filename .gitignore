@@ -1,0 +1,39 @@
+# Secrets and local env
+.env
+.env.*
+!.env.demo
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+chroma_db/
+.venv/
+venv/
+
+# Node
+node_modules
+dist
+dist-ssr
+*.local
+.vite
+
+# OS / tooling
+.DS_Store
+.opencode/
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.swp
+*.swo
+
+# Testing / builds
+playwright-report
+test-results
+blob-report
+coverage

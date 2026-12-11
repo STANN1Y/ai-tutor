@@ -1,0 +1,15 @@
+# Part 1 (convert.py)
+pymupdf
+pymupdf4llm
+markitdown[all]
+winocr
+pillow
+pywin32
+# Part 2 (chunker + vector DB)
+langchain-core
+langchain-text-splitters
+langchain-chroma
+langchain-ollama
+# Part 3 (LangChain RAG)
+langchain-google-genai
+python-dotenv

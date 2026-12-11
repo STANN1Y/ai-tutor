@@ -1,0 +1,93 @@
+:root {
+  color-scheme: light;
+  --paper: #f1f2ec;
+  --page: #fbfbf7;
+  --surface-muted: #e8e9e1;
+  --ink: #181a1b;
+  --graphite: #525558;
+  --cobalt: #1f3fa3;
+  --on-cobalt: #fbfbf7;
+  --red-pencil: #b23a2e;
+  --on-red-pencil: #fbfbf7;
+  --forest: #24573e;
+  --on-forest: #fbfbf7;
+  --highlighter: #f1d45b;
+  --highlighter-ink: #181a1b;
+  --border-subtle: rgba(24, 26, 27, 0.16);
+  --border-strong: rgba(24, 26, 27, 0.34);
+
+  --cover-cobalt: #1f3fa3;
+  --cover-oxblood: #6e2b2b;
+  --cover-forest: #2e5b46;
+  --cover-ochre: #a9761f;
+  --cover-ink-light: #fbfbf7;
+  --cover-ink-dark: #181a1b;
+
+  --font-serif: 'Spectral', 'Noto Naskh Arabic', 'Amiri', Georgia, serif;
+  --font-sans: 'Familjen Grotesk Variable', 'Noto Sans Arabic', 'Tahoma', system-ui, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+
+  --max-width: 66ch;
+  --gutter: 24px;
+  --margin-gutter: 48px;
+  --tab-width: 48px;
+  --header-height: 56px;
+
+  --shadow-none: none;
+  --radius: 0;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #131518;
+  --page: #1b1e23;
+  --surface-muted: #242830;
+  --ink: #efede6;
+  --graphite: #b2afa6;
+  --cobalt: #82a6ff;
+  --on-cobalt: #0e1320;
+  --red-pencil: #f28478;
+  --on-red-pencil: #1b0b09;
+  --forest: #6dc999;
+  --on-forest: #091d13;
+  --highlighter: #4a3d10;
+  --highlighter-ink: #f7eed0;
+  --border-subtle: rgba(239, 237, 230, 0.16);
+  --border-strong: rgba(239, 237, 230, 0.32);
+
+  --cover-cobalt: #294db8;
+  --cover-oxblood: #7c3333;
+  --cover-forest: #32644d;
+  --cover-ochre: #ba8425;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
