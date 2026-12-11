@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,6 +74,10 @@ def _available_sources_summary(course_id: str, sources: list[dict]) -> str:
 
 
 def generate_summary(course_id: str, scope, mode: str) -> dict:
+    return asyncio.run(_generate_summary_async(course_id, scope, mode))
+
+
+async def _generate_summary_async(course_id: str, scope, mode: str) -> dict:
     course = DB.get_course(course_id)
     if not course:
         raise ValueError(f"Course {course_id} not found")
@@ -115,7 +120,7 @@ def generate_summary(course_id: str, scope, mode: str) -> dict:
     )
 
     try:
-        result = structured_call(system, user, _SummaryResult, temperature=0.4)
+        result = await structured_call(system, user, _SummaryResult, temperature=0.4)
     except Exception as exc:
         raise RuntimeError(f"Summary generation failed: {exc}")
 
@@ -145,12 +150,12 @@ def generate_summary(course_id: str, scope, mode: str) -> dict:
     }
 
     # Cache.
-    cache_id = f"cache-{course_id}-{mode}-{abs(hash(json.dumps(scope, sort_keys=True)))}"
+    cache_id = f"cache-{course_id}-{mode}-{abs(hash(json.dumps(scope.model_dump(), sort_keys=True)))}"
     DB.set_study_cache(
         {
             "id": cache_id,
             "course_id": course_id,
-            "scope": json.dumps(scope, sort_keys=True),
+            "scope": json.dumps(scope.model_dump(), sort_keys=True),
             "mode": mode,
             "result": json.dumps(out, ensure_ascii=False),
             "generated_at": out["generatedAt"],
@@ -160,6 +165,10 @@ def generate_summary(course_id: str, scope, mode: str) -> dict:
 
 
 def generate_quiz(course_id: str, scope, options: dict) -> list[dict]:
+    return asyncio.run(_generate_quiz_async(course_id, scope, options))
+
+
+async def _generate_quiz_async(course_id: str, scope, options: dict) -> list[dict]:
     course = DB.get_course(course_id)
     if not course:
         raise ValueError(f"Course {course_id} not found")
@@ -206,7 +215,7 @@ def generate_quiz(course_id: str, scope, options: dict) -> list[dict]:
         questions: list[dict]
 
     try:
-        result = structured_call(system, user, _QuizSet, temperature=0.5)
+        result = await structured_call(system, user, _QuizSet, temperature=0.5)
     except Exception as exc:
         raise RuntimeError(f"Quiz generation failed: {exc}")
 
