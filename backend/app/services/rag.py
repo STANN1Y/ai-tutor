@@ -192,7 +192,7 @@ async def rag_stream(
     outcome, reason = await _grade(context, section_prompt, user_answer)
 
     # --- citations ---
-    citations = [c for c, _ in cited]
+    citations = [c.model_dump() for c, _ in cited]
     yield frame({"type": "citations", "items": citations})
 
     # --- stream the explanation ---
@@ -210,7 +210,7 @@ async def rag_stream(
     explanation = "".join(expl_chunks)
 
     # --- persist turn + possibly complete the section ---
-    citation_ids = [c.id for c in citations]
+    citation_ids = [c["id"] for c in citations]
     turn_count = len(DB.list_turns(section_id))
     complete = outcome == "correct" or turn_count >= 3
     if complete:
