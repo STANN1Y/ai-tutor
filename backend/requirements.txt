@@ -13,3 +13,9 @@ langchain-ollama
 # Part 3 (LangChain RAG)
 langchain-google-genai
 python-dotenv
+
+# Part 4 (HTTP API service)
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic-settings

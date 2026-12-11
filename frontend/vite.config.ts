@@ -6,6 +6,13 @@ export default defineConfig({
   server: {
     port: 4300,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        ws: true,
+      },
+    },
   },
   build: {
     sourcemap: true,

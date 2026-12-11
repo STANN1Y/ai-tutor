@@ -8,7 +8,8 @@ import '@fontsource-variable/familjen-grotesk';
 import App from './App.tsx';
 
 const mocksEnabled =
-  import.meta.env.DEV || import.meta.env.VITE_ENABLE_MOCKS === 'true';
+  import.meta.env.VITE_ENABLE_MOCKS !== 'false' &&
+  (import.meta.env.DEV || import.meta.env.VITE_ENABLE_MOCKS === 'true');
 
 async function startMocks() {
   if (!mocksEnabled) return;

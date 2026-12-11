@@ -92,18 +92,23 @@ class VectorStore:
 
         print(f"  Total chunks in {self.course}: {db._collection.count()}")
 
-    def query(self, question, k=5, fetch_k=20, lambda_mult=0.5, mmr=True):
+    def query(self, question, k=5, fetch_k=20, lambda_mult=0.5, mmr=True, where=None):
         """Returns a list of (Document, rank). With MMR the second value is the pick order
-        (0 = first pick), not a distance. With mmr=False it is the real distance."""
+        (0 = first pick), not a distance. With mmr=False it is the real distance.
+
+        ``where`` is a Chroma metadata filter, e.g. ``{"section": "lecture-1"}``, used to
+        scope retrieval to a single section/source within the course.
+        """
         db = self._open()
         if not mmr:
-            return db.similarity_search_with_score(question, k=k)
+            return db.similarity_search_with_score(question, k=k, filter=where)
 
         docs = db.max_marginal_relevance_search(
             question,
             k=k,
             fetch_k=max(fetch_k, k),     # fetch_k must be at least k
             lambda_mult=lambda_mult,     # 1.0 = pure relevance, 0 = max diversity
+            filter=where,
         )
         return [(doc, rank) for rank, doc in enumerate(docs)]
 
@@ -132,12 +137,16 @@ class Library:
         shutil.rmtree(Path(self.root) / course, ignore_errors=True)
         print(f"Removed course database: {course}")
 
-    def search(self, question, course=None, k=5):
-        """Returns (context_text, sources). course=None searches every course."""
+    def search(self, question, course=None, k=5, where=None):
+        """Returns (context_text, sources). course=None searches every course.
+
+        ``where`` is a Chroma metadata filter applied within each course database,
+        e.g. ``{"section": "lecture-1"}`` to scope retrieval to one section.
+        """
         names = [course] if course else self.courses()
         if not names:
             raise RuntimeError(
-                "No database found. Run 'python build_index.py' once before starting the tutor."
+                "No database found. Run 'python -m ingestion.build_index' once before starting the tutor."
             )
         results = []
         for name in names:
@@ -146,6 +155,6 @@ class Library:
                 raise RuntimeError(
                     f"No database for course '{name}'. Available: {self.courses()}"
                 )
-            results.extend(store.query(question, k=k))
+            results.extend(store.query(question, k=k, where=where))
         results.sort(key=lambda pair: pair[1])            # closest first (same model -> comparable)
         return format_results(results[:k])
