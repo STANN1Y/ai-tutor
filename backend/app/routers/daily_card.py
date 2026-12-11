@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
 from app.db import Database
 from app.schemas import DailyCard
@@ -31,7 +31,7 @@ def get_today(course_id: str):
 
 
 @router.post("/api/courses/{course_id}/daily-card")
-def answer_card(course_id: str, answer: str):
+def answer_card(course_id: str, answer: str = Body(embed=True)):
     row = DB.get_daily_card(course_id, date.today().isoformat())
     if not row:
         raise HTTPException(status_code=404, detail="No card today")

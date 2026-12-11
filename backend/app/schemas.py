@@ -128,6 +128,18 @@ class CreateCourseInput(BaseModel):
     cover: str = "cobalt"
 
 
+class SummaryRequest(BaseModel):
+    scope: StudyScope
+    mode: str = "comprehensive"
+
+
+class QuizRequest(BaseModel):
+    scope: StudyScope
+    count: int = 5
+    type: str = "mixed"
+    difficulty: Optional[str] = None
+
+
 class AddRichSourceInput(BaseModel):
     title: str
     kind: str

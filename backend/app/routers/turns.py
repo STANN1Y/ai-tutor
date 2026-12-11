@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import StreamingResponse
 
 from app.db import Database
@@ -39,7 +39,7 @@ def list_turns(section_id: str):
 
 
 @router.post("/api/sections/{section_id}/turns", response_model=Turn, status_code=201)
-async def create_turn(section_id: str, answer: str):
+async def create_turn(section_id: str, answer: str = Body(embed=True)):
     # Validate section exists.
     section = DB.get_section(section_id)
     if not section:
