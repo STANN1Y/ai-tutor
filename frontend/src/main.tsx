@@ -4,6 +4,9 @@ import '@fontsource/spectral/latin-400.css';
 import '@fontsource/spectral/latin-400-italic.css';
 import '@fontsource/spectral/latin-500.css';
 import '@fontsource/spectral/latin-600.css';
+import '@fontsource/spectral/latin-700.css';
+import '@fontsource/noto-naskh-arabic/latin.css';
+import '@fontsource/noto-sans-arabic/latin.css';
 import '@fontsource-variable/familjen-grotesk';
 import App from './App.tsx';
 
