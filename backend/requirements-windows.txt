@@ -1,0 +1,4 @@
+# Windows-only OCR dependencies (used by convert.py OCR path).
+# Install only on Windows: pip install -r requirements-windows.txt
+winocr
+pywin32

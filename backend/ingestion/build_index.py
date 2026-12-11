@@ -6,9 +6,12 @@
 Run it after Part 1 converts new material. Unchanged files cost nothing.
 """
 import sys
+from pathlib import Path
 
-from chunker import chunk_file, file_hash, list_courses, list_files
-from vector_store import Library
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from ingestion.chunker import chunk_file, file_hash, list_courses, list_files
+from ingestion.vector_store import Library
 
 if __name__ == "__main__":
     md_root = sys.argv[1] if len(sys.argv) > 1 else "processed_md"

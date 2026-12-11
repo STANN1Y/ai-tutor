@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This repo is the front end for **Margin**, a course-agnostic RAG tutor. The Python/LangGraph
-backend is not in this repo: development and the hosted demo run against MSW fixtures. A small
-static-hosting compose file lives in `deploy/`.
+This repo is the front end for **Margin**, a course-agnostic RAG tutor. The Python backend
+lives in `backend/`; development and the hosted demo run against MSW fixtures. A small
+static-hosting compose file lives in `deploy/` at the repo root.
 
 ## Commands (run from `frontend/`)
 
@@ -66,6 +66,7 @@ the bind-mounted site without restarting the container.
   `getByRole('navigation', { name: 'Table of contents' })` vs `'Sections'`; otherwise strict-mode
   duplicate failures. Avoid CSS-module hashed classes.
 - Routes: `/`, `/c/:id`, `/c/:id/s/:sectionId`, `/c/:id/sources`.
-- No auth, no real PDF rendering/crops, and no backend in the repo yet; the hosted demo is
-  fixtures only. `frontend/README.md` has the run/verify notes and the API contract.
+- No auth and no real PDF rendering/crops; the hosted demo runs on MSW fixtures. The Python
+  backend lives in `backend/` and is wired up separately. `frontend/README.md` has the
+  run/verify notes and the API contract.
 - Commit only when the user explicitly asks.
