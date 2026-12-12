@@ -37,7 +37,6 @@ class CourseBase(BaseModel):
     cover: str
     sections: list[Section] = Field(default_factory=list)
     createdAt: str
-    dailyCard: Optional[dict] = None
 
 
 class Course(CourseBase):
@@ -101,20 +100,6 @@ class TurnBase(BaseModel):
 
 
 class Turn(TurnBase):
-    pass
-
-
-class DailyCardBase(BaseModel):
-    id: str
-    sectionId: str
-    prompt: str
-    promptAr: Optional[str] = None
-    date: str
-    answered: bool = False
-    answer: Optional[str] = None
-
-
-class DailyCard(DailyCardBase):
     pass
 
 

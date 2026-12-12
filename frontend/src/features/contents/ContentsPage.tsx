@@ -6,7 +6,6 @@ import { useI18n } from '../../lib/i18nContext';
 import { getLevelInfo, useProgress } from '../../lib/progressContext';
 import { TabStrip } from './TabStrip';
 import { SectionRow } from './SectionRow';
-import { DailyCardBlock } from './DailyCard';
 import { Button, SiteControls } from '../../ui';
 import styles from './contents.module.css';
 
@@ -23,12 +22,6 @@ export function ContentsPage() {
   });
 
   useDocumentTitle(course ? `${course.code} — ${t('brandName')}` : t('brandName'));
-
-  const { data: dailyCard = null } = useQuery({
-    queryKey: ['dailyCard', id],
-    queryFn: () => api.dailyCard.getToday(id!),
-    enabled: !!id,
-  });
 
   if (isLoading) {
     return <p className={styles.loading}>{t('loading')}</p>;
@@ -168,8 +161,6 @@ export function ContentsPage() {
                   </Button>
                 </div>
               </section>
-
-              <DailyCardBlock courseId={course.id} card={dailyCard} />
             </>
           ) : (
             <section className={styles.emptyToc} aria-labelledby="empty-toc-title">

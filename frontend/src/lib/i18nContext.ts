@@ -79,16 +79,6 @@ export const en = {
   subjectLevelLabel: 'Subject Level {level}',
   xpToNext: '{xp} / {needed} XP to Level {next}',
 
-  // Daily Card
-  todaysCard: "Today's card",
-  dailyCardHint: 'One question from an earlier section. No timer.',
-  dailyCardAnswered: 'Answered',
-  dailyCardYouWrote: 'You wrote: {answer}',
-  dailyCardPlaceholder: 'Write a short answer…',
-  dailyCardSubmit: 'Answer the card',
-  dailyCardAria: "Your answer to today's card",
-  dailyCardError: "That didn't go through. Try again.",
-
   // Worksheet
   sectionNotFound: 'Section not found.',
   sectionHeading: 'Section {order}: {title}',
@@ -396,15 +386,6 @@ export const ar: Record<TranslationKey, string> = {
   openStudyStudio: 'فتح استوديو الدراسة',
   subjectLevelLabel: 'مستوى المادة {level}',
   xpToNext: '{xp} / {needed} نقطة خبرة للمستوى {next}',
-
-  todaysCard: 'بطاقة اليوم',
-  dailyCardHint: 'سؤال واحد من فصل سابق. بلا مؤقت.',
-  dailyCardAnswered: 'تمت الإجابة',
-  dailyCardYouWrote: 'إجابتك: {answer}',
-  dailyCardPlaceholder: 'اكتب إجابة قصيرة…',
-  dailyCardSubmit: 'أرسل الإجابة',
-  dailyCardAria: 'إجابتك على بطاقة اليوم',
-  dailyCardError: 'لم تُرسل الإجابة. حاول مجدداً.',
 
   sectionNotFound: 'الفصل غير موجود.',
   sectionHeading: 'الفصل {order}: {title}',

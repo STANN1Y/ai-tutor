@@ -6,7 +6,6 @@ import {
   getCourse,
   getSources,
   getTurns,
-  getDailyCard,
   inferGroupFromKindAndTitle,
 } from './fixtures';
 import { buildScopedSummary, getScopedQuestions } from './studyFixtures';
@@ -20,7 +19,6 @@ import type {
   Turn,
   Citation,
   StreamEvent,
-  DailyCard,
   StudyScope,
   SummaryMode,
   QuizQuestionType,
@@ -387,21 +385,5 @@ export const handlers = [
     const citation = all.find(c => c.id === params.id);
     if (!citation) return HttpResponse.json({ message: 'Not found' }, { status: 404 });
     return HttpResponse.json(citation);
-  }),
-
-  http.get('/api/courses/:id/daily-card', async ({ params }) => {
-    await delay(COURSE_DELAY);
-    return HttpResponse.json(getDailyCard(params.id as string));
-  }),
-
-  http.post('/api/courses/:id/daily-card', async ({ params, request }) => {
-    await delay(COURSE_DELAY);
-    const { answer } = (await request.json()) as { answer: string };
-    const course = getCourse(params.id as string);
-    const card = course?.dailyCard;
-    if (!card) return HttpResponse.json({ message: 'No card today' }, { status: 404 });
-    card.answered = true;
-    card.answer = answer;
-    return HttpResponse.json(card as DailyCard);
   }),
 ];

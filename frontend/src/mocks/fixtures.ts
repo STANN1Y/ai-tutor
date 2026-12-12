@@ -3,7 +3,6 @@ import type {
   Section,
   Source,
   Turn,
-  DailyCard,
   SourceGroup,
   SourceKind,
 } from '../lib/types';
@@ -157,16 +156,6 @@ export const fixtureCourses: Course[] = [
     cover: 'cobalt',
     sections: psy101Sections,
     createdAt: now,
-    dailyCard: {
-      id: 'card-1',
-      sectionId: 'sec-3',
-      prompt:
-        'In classical conditioning, what is the difference between extinction and spontaneous recovery?',
-      promptAr:
-        'في الإشراط الكلاسيكي، ما الفرق بين الانطفاء والاسترجاع التلقائي؟',
-      date: new Date().toISOString().split('T')[0],
-      answered: false,
-    },
   },
   {
     id: 'hist110',
@@ -178,16 +167,6 @@ export const fixtureCourses: Course[] = [
     cover: 'oxblood',
     sections: hist110Sections,
     createdAt: now,
-    dailyCard: {
-      id: 'card-h1',
-      sectionId: 'sec-h1',
-      prompt:
-        'Name one technology and one idea that moved along the Silk Road. Explain how each changed a receiving society.',
-      promptAr:
-        'اذكر تقنية واحدة وفكرة واحدة انتقلتا عبر طريق الحرير، واشرح كيف غيّرت كل منهما المجتمع المستقبِل.',
-      date: new Date().toISOString().split('T')[0],
-      answered: false,
-    },
   },
 ];
 
@@ -452,8 +431,4 @@ export function getSources(courseId: string): Source[] {
 
 export function getTurns(sectionId: string): Turn[] {
   return fixtureTurns[sectionId] || [];
-}
-
-export function getDailyCard(courseId: string): DailyCard | null {
-  return getCourse(courseId)?.dailyCard ?? null;
 }

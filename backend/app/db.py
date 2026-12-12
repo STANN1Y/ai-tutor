@@ -1,6 +1,6 @@
 """SQLite schema and repository helpers.
 
-Metadata (courses, sections, sources, turns, citations, daily cards) lives in
+Metadata (courses, sections, sources, turns, citations) lives in
 SQLite. Per-course vector indexes remain in Chroma (``chroma_db/<course_id>/``)
 and are managed by :mod:`ingestion.vector_store`.
 """
@@ -92,17 +92,6 @@ CREATE TABLE IF NOT EXISTS citations (
     bbox           TEXT            -- JSON [x1, y1, x2, y2]
 );
 
-CREATE TABLE IF NOT EXISTS daily_cards (
-    id          TEXT PRIMARY KEY,
-    course_id   TEXT NOT NULL REFERENCES courses(id),
-    section_id  TEXT,
-    prompt      TEXT NOT NULL,
-    prompt_ar   TEXT,
-    date        TEXT NOT NULL,
-    answered    INTEGER NOT NULL DEFAULT 0,
-    answer      TEXT
-);
-
 CREATE TABLE IF NOT EXISTS study_cache (
     id           TEXT PRIMARY KEY,
     course_id    TEXT NOT NULL,
@@ -115,7 +104,6 @@ CREATE TABLE IF NOT EXISTS study_cache (
 CREATE INDEX IF NOT EXISTS idx_sections_course ON sections(course_id);
 CREATE INDEX IF NOT EXISTS idx_sources_course ON sources(course_id);
 CREATE INDEX IF NOT EXISTS idx_turns_section ON turns(section_id);
-CREATE INDEX IF NOT EXISTS idx_daily_cards_course ON daily_cards(course_id, date);
 """
 
 
@@ -344,40 +332,6 @@ class Database:
         with self.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM citations WHERE id = ?", (citation_id,)
-            ).fetchone()
-            return dict(row) if row else None
-
-    # ── daily cards ──────────────────────────────────────────────────────
-    def get_daily_card(self, course_id: str, date: str) -> Optional[dict]:
-        with self.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM daily_cards WHERE course_id = ? AND date = ?",
-                (course_id, date),
-            ).fetchone()
-            return dict(row) if row else None
-
-    def create_daily_card(self, card: dict) -> None:
-        with self.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO daily_cards
-                (id, course_id, section_id, prompt, prompt_ar, date, answered, answer)
-                VALUES (:id, :course_id, :section_id, :prompt, :prompt_ar,
-                        :date, :answered, :answer)
-                """,
-                card,
-            )
-            conn.commit()
-
-    def answer_daily_card(self, card_id: str, answer: str) -> Optional[dict]:
-        with self.connect() as conn:
-            conn.execute(
-                "UPDATE daily_cards SET answered = 1, answer = ? WHERE id = ?",
-                (answer, card_id),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT * FROM daily_cards WHERE id = ?", (card_id,)
             ).fetchone()
             return dict(row) if row else None
 

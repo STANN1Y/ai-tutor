@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import Database
-from app.routers import citations, courses, daily_card, health, study, turns
+from app.routers import citations, courses, health, study, turns
 
 # Initialize the database schema on import (idempotent).
 Database()
@@ -38,7 +38,6 @@ app.add_middleware(
 app.include_router(courses.router)
 app.include_router(turns.router)
 app.include_router(citations.router)
-app.include_router(daily_card.router)
 app.include_router(study.router)
 app.include_router(health.router)
 

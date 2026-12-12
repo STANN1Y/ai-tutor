@@ -8,7 +8,6 @@ import type {
   Turn,
   StreamEvent,
   Citation,
-  DailyCard,
   Cover,
   StudyScope,
   SummaryMode,
@@ -175,15 +174,5 @@ export const api = {
 
   citations: {
     get: (citationId: string) => fetchJson<Citation>(`/citations/${citationId}`),
-  },
-
-  dailyCard: {
-    getToday: (courseId: string) => fetchJson<DailyCard | null>(`/courses/${courseId}/daily-card`),
-    answer: (courseId: string, answer: string) =>
-      fetchJson<DailyCard>(`/courses/${courseId}/daily-card`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answer }),
-      }),
   },
 };

@@ -25,7 +25,6 @@ export interface Course {
   cover: Cover;
   sections: Section[];
   createdAt: string;
-  dailyCard?: DailyCard;
 }
 
 export type SourceKind =
@@ -102,16 +101,6 @@ export interface Turn {
   citations: Citation[];
   outcome?: 'correct' | 'partial' | 'incorrect';
   createdAt: string;
-}
-
-export interface DailyCard {
-  id: string;
-  sectionId: string;
-  prompt: string;
-  promptAr?: string;
-  date: string;
-  answered: boolean;
-  answer?: string;
 }
 
 export type StreamEvent =
