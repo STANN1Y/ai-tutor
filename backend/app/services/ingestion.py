@@ -115,7 +115,8 @@ async def process_file(
     used_sections = {name[:-3] for name in before}
 
     status, note = convert_file(
-        file_path, course_dir, course_id, None, used_sections
+        file_path, course_dir, course_id, None, used_sections,
+        original_name=filename,
     )
     if status == "failed":
         if note == "no text extracted":
@@ -142,10 +143,13 @@ async def process_file(
     library.sync_course(course_id, md_files, chunk_file, file_hash)
 
     # Section row.
+    # Use the original filename (stem) as the section title so users see the
+    # file name, not a temp-file-derived UUID-like section id.
+    section_title = Path(filename).stem
     section = {
         "id": section_id,
         "course_id": course_id,
-        "title": section_id.replace("-", " ").title(),
+        "title": section_title,
         "title_ar": None,
         "order_index": len(DB.list_sections(course_id)) + 1,
         "prerequisites": json.dumps([]),

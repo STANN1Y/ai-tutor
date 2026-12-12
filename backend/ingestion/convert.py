@@ -413,6 +413,7 @@ def convert_file(
     course: str,
     ocr: OCR | None,
     used_sections: set[str],
+    original_name: str | None = None,
 ) -> tuple[str, str]:
     ext = path.suffix.lower()
     if ext in SKIP_EXT:
@@ -444,13 +445,16 @@ def convert_file(
     if not body or not body.strip():
         return "failed", "no text extracted"
 
-    base = slugify(path.stem)
+    # Use the original upload filename (not the temp file name) for the
+    # section stem so the section id/title reflects the real file name.
+    stem_source = original_name or path.name
+    base = slugify(Path(stem_source).stem)
     section = unique_section_name(base, used_sections)
     if section != base:
         note = (note + "; " if note else "") + f"saved as {section}.md to avoid overwrite"
 
     output_file = out_dir / f"{section}.md"
-    content = front_matter(course, section, path.name) + clean(body, preserve_indent=(ext in TEXT_EXT))
+    content = front_matter(course, section, stem_source) + clean(body, preserve_indent=(ext in TEXT_EXT))
 
     try:
         atomic_write(output_file, content)
