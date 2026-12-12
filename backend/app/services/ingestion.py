@@ -117,8 +117,13 @@ async def process_file(
     status, note = convert_file(
         file_path, course_dir, course_id, None, used_sections
     )
-    if status != "ok":
+    if status == "failed":
+        if note == "no text extracted":
+            raise RuntimeError("Could not extract any text from this file. If it's a scanned PDF or image-based document, OCR is required but not available on this system. Try uploading a text-based PDF, a text file, or paste the content directly.")
         raise RuntimeError(f"Conversion failed: {note}")
+    # "warning" means conversion succeeded but some pages were unreadable - that's OK
+    if status == "warning":
+        print(f"Warning during conversion: {note}")
 
     after = {p.name for p in course_dir.glob("*.md")}
     new_files = after - before

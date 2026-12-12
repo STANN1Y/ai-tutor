@@ -262,7 +262,9 @@ export function SourcesPage() {
       <main id="main" tabIndex={-1} className={styles.main}>
         <h1 className={styles.title}>{t('sourcesTitle')}</h1>
         <p className={styles.intro}>{t('sourcesIntro')}</p>
-        <p className={styles.demoNote}>{t('demoNotice')}</p>
+        {import.meta.env.VITE_ENABLE_MOCKS === 'true' && (
+          <p className={styles.demoNote}>{t('demoNotice')}</p>
+        )}
 
         <div className={styles.addTabs} role="tablist" aria-label={t('sourcesTitle')}>
           <button

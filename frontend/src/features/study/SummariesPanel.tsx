@@ -92,7 +92,9 @@ export function SummariesPanel({
         <article className={styles.summarySheet}>
           <header className={styles.summaryHeader}>
             <h3 className={styles.summaryTitle}>{pick(result.title, result.titleAr)}</h3>
-            <p className={styles.demoTag}>{t('demoNotice')}</p>
+            {import.meta.env.VITE_ENABLE_MOCKS === 'true' && (
+              <p className={styles.demoTag}>{t('demoNotice')}</p>
+            )}
           </header>
 
           <div className={styles.summaryBlocks}>
