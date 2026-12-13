@@ -1,8 +1,17 @@
 {
   "name": "margin-frontend",
+  "description": "Course-agnostic RAG tutor front end (Margin) — React + Vite, bespoke CSS, MSW fixtures, SSE chat",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/STANN1Y/ai-tutor.git"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

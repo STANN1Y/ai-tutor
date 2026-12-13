@@ -39,7 +39,6 @@ if [[ -f "$FRONTEND_PID_FILE" ]] && kill -0 "$(cat "$FRONTEND_PID_FILE")" 2>/dev
   echo "Frontend already running (PID $(cat "$FRONTEND_PID_FILE"))."
 else
   echo "==> Starting frontend on http://localhost:4300 ..."
-  export PATH="/home/pc/.local/node/bin:$PATH"
   cd "$FRONTEND_DIR"
   VITE_ENABLE_MOCKS=false nohup npm run dev > "$FRONTEND_LOG" 2>&1 &
   echo $! > "$FRONTEND_PID_FILE"

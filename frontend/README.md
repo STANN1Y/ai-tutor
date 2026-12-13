@@ -2,12 +2,14 @@
 
 A course-agnostic tutor front end for a Python RAG backend. The UI is a shelf of binders; a
 course opens to its table of contents, and a section opens to a worksheet where the tutor writes
-in the margin and cites the reading. The front end currently runs against MSW fixtures, not a
-live LangGraph service.
+in the margin and cites the reading.
 
-## Run
+**For the full project documentation (backend, ingestion, deployment), see the [root README](../README.md).**
+
+## Quick Start
 
 ```bash
+cd frontend
 npm install
 npm run dev        # http://localhost:4300
 ```
@@ -15,7 +17,7 @@ npm run dev        # http://localhost:4300
 Port 4300 is deliberate: it avoids common dev ports such as 3000. The Vite config uses
 `strictPort`, so a busy port fails instead of drifting.
 
-## Hosted demo
+## Hosted Demo
 
 The hosted demo uses the same fixtures in a production build:
 
@@ -57,7 +59,7 @@ selectors are required for section names because the TOC rows and the tab strip 
 The mock completes a section after three attempts (one fixture turn plus two new turns). That is
 intentional so the worked-answer flow can be exercised.
 
-## Backend contract
+## Backend Contract
 
 Turns are created with `POST /api/sections/:sectionId/turns`, then streamed from
 `GET /api/sections/:sectionId/turns/:turnId/stream` as SSE frames:

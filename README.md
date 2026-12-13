@@ -1,62 +1,186 @@
 # AI Tutor (Margin)
 
-Course-agnostic RAG tutor. Front end (`frontend/`) is a React + Vite app ("Margin") that displays a
-shelf of course binders; the Python backend (`backend/`) converts course material, chunks it, builds
-per-course vector indexes, and serves the RAG chat contract the front end targets.
+A course-agnostic RAG tutor. The front end (`frontend/`) is a React + Vite app ("Margin") that displays a shelf of course binders; the Python backend (`backend/`) converts course material, chunks it, builds per-course vector indexes, and serves the RAG chat contract the front end targets.
 
 ## Layout
 
 ```
 .
 ├── backend/           # Python ingestion + RAG service
+│   ├── app/           # FastAPI application
+│   │   ├── routers/   # courses, turns, citations, study, health
+│   │   ├── services/  # ingestion, rag, study
+│   │   ├── config.py  # settings from backend/.env
+│   │   ├── db.py      # SQLite schema & repository
+│   │   ├── schemas.py # Pydantic models (API contract)
+│   │   └── main.py    # FastAPI app + CORS + router mounting
 │   ├── ingestion/     # convert.py, chunker.py, vector_store.py, build_index.py
-│   ├── scripts/       # chat.py (CLI RAG loop; was AI_Test.py)
-│   ├── raw_materials/ # source PDFs / markdown per course
-│   ├── processed_md/  # converted markdown per course
-│   ├── requirements.txt       # cross-platform deps
+│   ├── scripts/       # chat.py (CLI RAG), start-servers.sh, stop-servers.sh, clear-library.sh
+│   ├── raw_materials/ # source PDFs / markdown per course (gitignored)
+│   ├── processed_md/  # converted markdown per course (gitignored)
+│   ├── chroma_db/     # per-course vector indexes (gitignored)
+│   ├── state.db       # SQLite metadata (gitignored)
+│   ├── requirements.txt
 │   ├── requirements-windows.txt   # Windows-only OCR deps (winocr, pywin32)
 │   ├── .env.example            # copy to .env and add your GOOGLE_API_KEY
 │   └── .env                    # local secrets (gitignored)
 ├── frontend/          # React + Vite app (Margin). Commands run from here.
 │   ├── src/
-│   ├── deploy/        # moved to repo root (see below)
-│   └── ...
+│   │   ├── features/  # shelf, contents, worksheet, sources, study, progress
+│   │   ├── lib/       # api, types, i18n, progress, theme, mocks
+│   │   ├── ui/        # Button, Field, SiteControls, Status
+│   │   └── styles/    # tokens.css, base.css
+│   ├── e2e/           # Playwright tests
+│   ├── public/        # favicon, MSW service worker
+│   ├── package.json
+│   ├── vite.config.ts # proxies /api → http://localhost:8000
+│   └── README.md
 ├── deploy/            # nginx compose for serving the static demo build
 │   ├── compose.yaml   # serves ../frontend/dist on :4301
 │   └── nginx.conf
 ├── .gitignore
+├── LICENSE
 └── README.md
 ```
 
-## Quick start
+## Quick Start (Development)
 
-### Front end
+### Prerequisites
+- **Node 22.12+** (for frontend)
+- **Python 3.11+** (for backend)
+- **Ollama** running locally with `nomic-embed-text` model for embeddings:
+  ```bash
+  ollama pull nomic-embed-text
+  ollama serve
+  ```
+- **Google Gemini API key** for the LLM (get one at https://aistudio.google.com/apikey)
+
+### Option A: One-command start (recommended)
 ```bash
-cd frontend
-npm install          # Node 22.12+
-npm run dev          # http://localhost:4300
-npm run build:demo   # production build with MSW fixtures
+# From repo root
+./backend/scripts/start-servers.sh
+# Backend:  http://localhost:8000  (API docs at /docs)
+# Frontend: http://localhost:4300
 ```
 
-From the repo root, serve the demo:
-```bash
-docker compose -f deploy/compose.yaml up -d   # serves frontend/dist on :4301
-```
+### Option B: Manual start
 
-### Backend
+**Backend**
 ```bash
 cd backend
 cp .env.example .env          # then add your GOOGLE_API_KEY
 pip install -r requirements.txt
 # Windows only: pip install -r requirements-windows.txt
-python -m ingestion.build_index   # build per-course Chroma indexes from processed_md/
-python -m scripts.chat            # CLI RAG loop
+uvicorn app.main:app --reload --port 8000
+# API: http://localhost:8000
+# Swagger UI: http://localhost:8000/docs
 ```
 
-## Notes
+**Frontend** (in a separate terminal)
+```bash
+cd frontend
+npm install
+VITE_ENABLE_MOCKS=false npm run dev
+# http://localhost:4300  (proxies /api to backend on :8000)
+```
 
-- `frontend/` and `backend/` are intentionally not wired to each other yet; the front end
-  currently runs against MSW fixtures. Connecting the FastAPI/HTTP layer is a follow-up task.
-- No Tailwind, no UI kit — front end uses bespoke CSS modules + `src/styles/tokens.css`.
-- Secrets and local build outputs are gitignored (`.env`, `__pycache__/`, `chroma_db/`,
-  `node_modules/`, `dist/`).
+> **Frontend modes**:  
+> - `VITE_ENABLE_MOCKS=true` (default) — runs against MSW fixtures, no backend needed.  
+> - `VITE_ENABLE_MOCKS=false` — proxies `/api` to the real FastAPI backend.
+
+### Server Control Scripts
+```bash
+./backend/scripts/start-servers.sh   # starts both (idempotent)
+./backend/scripts/stop-servers.sh    # stops both
+./backend/scripts/clear-library.sh --confirm  # wipes state.db, chroma_db/, processed_md/
+```
+
+## Ingestion Pipeline (Adding Courses)
+
+1. **Place source files** in `backend/raw_materials/<COURSE_NAME>/` (PDFs, .md, .txt, images).
+2. **Convert to Markdown** (Part 1):
+   ```bash
+   cd backend
+   python -m ingestion.convert    # reads raw_materials/ → writes processed_md/
+   ```
+   - Extracts text from PDFs (PyMuPDF), falls back to OCR on Windows.
+   - On Linux, text-less PDFs fail with a clear error (OCR unavailable).
+3. **Build vector indexes** (Part 2):
+   ```bash
+   python -m ingestion.build_index   # reads processed_md/ → writes chroma_db/
+   ```
+   - Idempotent: only new/changed files are re-chunked and re-embedded.
+4. **Seed metadata** (creates courses, sections, sources in SQLite):
+   ```bash
+   python -c "from app.services.ingestion import seed_from_processed_md; seed_from_processed_md()"
+   ```
+   Or use the CLI chat:
+   ```bash
+   python -m scripts.chat
+   ```
+
+## Frontend Commands (run from `frontend/`)
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Dev server on :4300 (strictPort) |
+| `npm run build` | Production build (mocks off) |
+| `npm run build:demo` | Demo build with MSW fixtures |
+| `npm run lint` | oxlint |
+| `npm run typecheck` | tsc -b |
+| `npm test` | Vitest unit/component tests |
+| `npm run test:e2e` | Playwright (desktop, mobile, reduced-motion) |
+| `npm run preview` | Preview production build |
+
+## Hosted Demo (Static Build)
+
+```bash
+cd frontend
+npm run build:demo
+cd ..
+docker compose -f deploy/compose.yaml up -d
+# Serves frontend/dist on http://localhost:4301
+```
+- The nginx container bind-mounts `frontend/dist/` — rebuild to update without restart.
+- MSW uses a service worker; access via HTTPS in production (or `http://localhost:4301` locally).
+
+## Backend API Contract
+
+- **Courses**: `GET/POST /api/courses`, `GET/PATCH/DELETE /api/courses/:id`
+- **Sections**: nested under courses
+- **Sources**: upload files, add links, paste text via `POST /api/courses/:id/sources`
+- **Turns (chat)**: `POST /api/sections/:sectionId/turns` → stream via `GET /api/sections/:sectionId/turns/:turnId/stream` (SSE)
+- **Citations**: `GET /api/citations/:id`
+- **Study**: summaries, quizzes, duel game under `/api/study/...`
+- **Health**: `GET /api/health`
+
+See `backend/app/schemas.py` for the full Pydantic models (shared with `frontend/src/lib/types.ts`).
+
+## Tests
+
+```bash
+# Frontend
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e    # requires: npx playwright install chromium
+
+# Backend (smoke)
+cd backend
+python -c "from app.main import app; print('import ok')"
+uvicorn app.main:app --port 8001 &  # test startup
+curl -s http://localhost:8001/api/health
+```
+
+## Notes & Caveats
+
+- **No Tailwind, no UI kit** — bespoke CSS modules + `src/styles/tokens.css` (paper, ink, cobalt, red pencil, highlighter).
+- **RTL/Arabic support** via `Noto Naskh Arabic` / `Noto Sans Arabic` web fonts and i18n context.
+- **PDF text extraction**: On Linux, PDFs without extractable text **fail** with a clear error (OCR is Windows-only via `requirements-windows.txt`).
+- **Large files** (`raw_materials/`, `processed_md/`, `chroma_db/`, `state.db`, `uploads/`) are gitignored.
+- **Secrets**: Copy `backend/.env.example` → `backend/.env` and add your `GOOGLE_API_KEY`. Never commit `.env`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
