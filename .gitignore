@@ -12,8 +12,15 @@ __pycache__/
 *.so
 chroma_db/
 *.db
+*.db-wal
+*.db-shm
 .venv/
 venv/
+
+# Generated course data
+backend/processed_md/
+backend/raw_materials/
+backend/uploads/
 
 # Node
 node_modules
