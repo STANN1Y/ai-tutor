@@ -1,0 +1,13 @@
+# Normalize text files to LF in the repository so Windows checkouts do not
+# produce whole-file diffs.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
