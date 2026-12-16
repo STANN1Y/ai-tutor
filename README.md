@@ -38,6 +38,8 @@ A course-agnostic RAG tutor. The front end (`frontend/`) is a React + Vite app (
 ├── deploy/            # nginx compose for serving the static demo build
 │   ├── compose.yaml   # serves ../frontend/dist on :4301
 │   └── nginx.conf
+├── docs/
+│   └── report.md      # architecture, setup, and known issues
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -101,7 +103,7 @@ VITE_ENABLE_MOCKS=false npm run dev
 2. **Convert to Markdown** (Part 1):
    ```bash
    cd backend
-   python -m ingestion.convert    # reads raw_materials/ → writes processed_md/
+   python -m ingestion.convert raw_materials processed_md  # reads raw_materials/ → writes processed_md/
    ```
    - Extracts text from PDFs (PyMuPDF), falls back to OCR on Windows.
    - On Linux, text-less PDFs fail with a clear error (OCR unavailable).
@@ -146,13 +148,15 @@ docker compose -f deploy/compose.yaml up -d
 
 ## Backend API Contract
 
-- **Courses**: `GET/POST /api/courses`, `GET/PATCH/DELETE /api/courses/:id`
-- **Sections**: nested under courses
-- **Sources**: upload files, add links, paste text via `POST /api/courses/:id/sources`
+- **Courses**: `GET /api/courses`, `POST /api/courses`, `GET /api/courses/:id`
+- **Sections**: `GET /api/courses/:courseId/sections/:sectionId`
+- **Sources**: list/upload via `GET|POST /api/courses/:id/sources`, update via `PATCH /api/courses/:id/sources/:sourceId`
 - **Turns (chat)**: `POST /api/sections/:sectionId/turns` → stream via `GET /api/sections/:sectionId/turns/:turnId/stream` (SSE)
 - **Citations**: `GET /api/citations/:id`
-- **Study**: summaries, quizzes, duel game under `/api/study/...`
+- **Study**: `POST /api/courses/:id/study/summary`, `POST /api/courses/:id/study/quiz` (the duel game is a client-side UI over quiz data)
 - **Health**: `GET /api/health`
+
+There are no DELETE endpoints yet.
 
 See `backend/app/schemas.py` for the full Pydantic models (shared with `frontend/src/lib/types.ts`).
 
@@ -177,9 +181,10 @@ curl -s http://localhost:8001/api/health
 
 - **No Tailwind, no UI kit** — bespoke CSS modules + `src/styles/tokens.css` (paper, ink, cobalt, red pencil, highlighter).
 - **RTL/Arabic support** via `Noto Naskh Arabic` / `Noto Sans Arabic` web fonts and i18n context.
-- **PDF text extraction**: On Linux, PDFs without extractable text **fail** with a clear error (OCR is Windows-only via `requirements-windows.txt`).
+- **PDF text extraction**: Text-based PDFs work. Scanned/image-only PDFs fail with a clear error unless OCR is available; OCR dependencies are Windows-only (`requirements-windows.txt`), and the API upload path does not currently initialize OCR. Use the bulk CLI conversion path for scanned material.
 - **Large files** (`raw_materials/`, `processed_md/`, `chroma_db/`, `state.db`, `uploads/`) are gitignored.
 - **Secrets**: Copy `backend/.env.example` → `backend/.env` and add your `GOOGLE_API_KEY`. Never commit `.env`.
+- **Technical report**: See [docs/report.md](docs/report.md) for architecture, setup, and known issues.
 
 ## License
 
