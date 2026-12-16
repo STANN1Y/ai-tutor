@@ -21,17 +21,17 @@ The app can run in **two modes**:
 1. **Mock/demo mode** (default in development): the frontend intercepts `/api` with MSW fixtures; no backend required.
 2. **Real mode**: `VITE_ENABLE_MOCKS=false` makes the frontend call the FastAPI backend through the Vite proxy.
 
-Current maturity: a usable **single-user, local-first** application. The main flow (upload → convert → index → chat → study) is implemented, but several correctness defects affect secondary flows (turn history, rich sources, source patching). There is **no authentication**, no delete/reorder API, and no backend test suite. See [§10 Known issues](#10-known-issues-and-limitations).
+Current maturity: a usable **single-user, local-first** application. The main flow (upload → convert → index → chat → study) is implemented. A round of correctness fixes (turn history, rich sources, source patching, study scoping/caching, stream error handling) landed after the initial review; see [§10 Known issues](#10-known-issues-and-limitations) for what remains. There is **no authentication**, no delete/reorder API, and no backend test suite (a throwaway integration script was used instead).
 
 | Area | Status |
 |---|---|
 | Real frontend ↔ backend wiring | Working (Vite proxy + SSE pass-through) |
 | File upload → convert → index | Working for text-based PDFs, `.txt`, `.md`; OCR not wired to uploads |
-| RAG chat (note/grading/explanation) | Working; emits SSE; persists turns |
-| Turn history reload | **Broken** after a streamed turn (response-shape bug) |
-| Link / pasted-text sources | **Broken** from the UI (JSON vs form mismatch) |
-| Source metadata editing | Partially broken (`needsReview`/`examYear`/`examType`) |
-| Study summaries/quizzes | Working; summary cache is write-only |
+| RAG chat (note/grading/explanation) | Working; emits SSE; persists turns; failed streams are cleaned up |
+| Turn history reload | Working (full citation objects persisted; legacy id strings hydrated) |
+| Link / pasted-text sources | Working (JSON body and multipart both accepted) |
+| Source metadata editing | Working (camelCase → snake_case mapping; `chapters` JSON-encoded) |
+| Study summaries/quizzes | Working; scope is honored strictly; summary cache is read and deterministic |
 | Static MSW demo | Working (nginx on `:4301`) |
 | Auth / multi-user / delete | Not implemented |
 
@@ -216,8 +216,10 @@ type StreamEvent =
   | { type: 'citations'; items: Citation[] }
   | { type: 'section'; sectionId: string; state: Section['state'] }
   | { type: 'error'; code: string; message: string; retryable: boolean }
-  | { type: 'done'; turnId: string };
+  | { type: 'done'; turnId: string; outcome?: 'correct' | 'partial' | 'incorrect' };
 ```
+
+`fetchJson` reads the FastAPI error body and surfaces `detail` (string or validation array), falling back to `message`/`error` or raw text. The stream generator also cancels its reader when the consumer stops early (e.g. the user navigates away mid-stream).
 
 ### 5.3 Backend request lifecycle
 
@@ -239,7 +241,7 @@ SQLite tables (`backend/app/db.py`):
 | `courses` | Course metadata | `id`, `code`, `title`, `title_ar`, `term`, `cover`, `created_at` |
 | `sections` | One section per ingested file/paste | `id`, `course_id`, `order_index`, `state`, `source_ids` (JSON), `prompt` |
 | `sources` | Source metadata | `kind`, `"group"`, `auto_group`, `processing_state`, `chapters` (JSON), `url`, `pasted_text`, `source_file`, `original_file_name` |
-| `turns` | Chat turns | `section_id`, `prompt`, `answer`, `note`, `explanation`, `citations` (JSON **IDs**), `outcome` |
+| `turns` | Chat turns | `section_id`, `prompt`, `answer`, `note`, `explanation`, `citations` (JSON citation objects), `outcome` |
 | `citations` | Citation records | `source_id`, `page`, `quote`, `page_image_url`, `bbox` |
 | `study_cache` | Generated summaries/quizzes | `course_id`, `scope` (JSON), `mode`, `result` (JSON), `generated_at` |
 
@@ -312,10 +314,11 @@ python -c "from app.services.ingestion import seed_from_processed_md; seed_from_
    → citations event (source/page/quote from retrieved chunks)
    → explanation chunks (Gemini, streamed as cumulative text)
    → section event only if the section becomes complete
-   → done
+   → done (includes the graded `outcome`)
    ```
-4. **Completion rule**: `outcome == "correct"` **or** `turn_count >= 3`, where `turn_count` is read after the current turn is inserted. So a section completes on one correct answer or on the third submitted turn.
-5. **Persistence**: note, explanation, citation **IDs**, and outcome are written to the `turns` row.
+4. **Completion rule**: `outcome == "correct"` **or** `turn_count >= 3`, where `turn_count` counts completed turns. So a section completes on one correct answer or on the third submitted turn.
+5. **Persistence**: note, explanation, full citation **objects**, and outcome are written to the `turns` row. If generation fails or the client disconnects, the incomplete turn is deleted so no orphan rows remain; the stream emits an `error` frame with a retryable flag.
+6. **History reads**: `GET /api/sections/{id}/turns` only returns completed turns and tolerates legacy rows whose `citations` column holds bare id strings (`cit-{source_id}-p{page}`), hydrating them from the `sources` table.
 
 Citations are built from chunk metadata: `source_file` is matched back to a `sources` row, and the citation id is `cit-{source_id}-p{page}`.
 
@@ -332,10 +335,10 @@ Citations are built from chunk metadata: `source_file` is matched back to a `sou
 
 Backend behavior (`backend/app/services/study.py`):
 
-- Selects sources by `scope.sourceIds`; if none, falls back to the **first four** sources.
+- Resolves the scope strictly: selected sections pull in their linked sources; selected sources and chapters are honored; chapter page ranges (`pageRange`, e.g. `pp. 74–82`) trim the source text when page markers are present. An empty selection raises `ScopeError`, which the router maps to **400** (unknown course → **404**).
 - Reads source text from `sources.pasted_text` or `processed_md/<course>/<source_file>`, truncated to **2500 chars** (summary) or **2000 chars** (quiz) per source.
-- Calls Gemini with a structured output schema and normalizes the result.
-- Summary results are written to `study_cache`; quiz results are not cached.
+- Calls Gemini with a structured output schema and normalizes the result: summary blocks and citations are validated/coerced (citations must resolve to a real selected source), and quiz questions are normalized (type aliases, `true-false` options, `correctAnswer` must match an option, citations never empty).
+- Summary results are written to `study_cache` under a **deterministic** id (`sha256(canonical_scope | context)`), and the cache is **read** before regenerating; quiz results are not cached.
 
 ### 5.8 Static demo and hosting
 
@@ -488,7 +491,7 @@ uvicorn app.main:app --port 8001 &
 curl -s http://localhost:8001/api/health
 ```
 
-Expected: Vitest reports **4 test files, 9 tests passed**; the production build completes; the backend import prints `import ok`; health returns `{"status":"ok"}`.
+Expected: Vitest reports **5 test files, 17 tests passed**; the production build completes; the backend import prints `import ok`; health returns `{"status":"ok"}`.
 
 ---
 
@@ -543,10 +546,10 @@ Operational notes:
 
 ## 9. Testing and CI
 
-- **Frontend unit/component tests:** 4 files, 9 tests (`TabStrip`, `BinderCover`, `quizUtils`, `progress`), Vitest + jsdom.
+- **Frontend unit/component tests:** 5 files, 17 tests (`TabStrip`, `BinderCover`, `quizUtils`, `progress`, `api`), Vitest + jsdom.
 - **Frontend E2E:** `frontend/e2e/app.spec.ts`, Playwright projects for desktop Chrome, Pixel 5, and reduced motion. First run needs `npx playwright install chromium`.
 - **CI:** `.github/workflows/ci.yml` runs frontend `npm ci`, lint, typecheck, test, build; and a backend import smoke check on Python 3.11.
-- **Backend tests:** none. There are no unit or integration tests for the API, DB, ingestion, or RAG services. CI only verifies that `app.main` imports.
+- **Backend tests:** none committed. During the fix pass an ad-hoc integration script (`fastapi.testclient` against a temp `DB_PATH`) exercised turn hydration, rich-source add, source PATCH, study scope errors, summary caching, quiz normalization, and stream-failure cleanup (29 checks). CI only verifies that `app.main` imports.
 
 ---
 
@@ -554,34 +557,37 @@ Operational notes:
 
 Prioritized by impact. “Verified” means reproduced in this session; otherwise the issue is established by code-path analysis.
 
+### Fixed in this pass
+
+The following were corrected and re-verified (see [§13](#13-verification-log)):
+
+- **10.1** turn history 500 — full citation objects are now persisted, and legacy id strings are hydrated on read; incomplete turns are hidden.
+- **10.2** link/pasted-text sources — the endpoint accepts a JSON body **and** multipart form data.
+- **10.3** source PATCH 500 — camelCase fields map to snake_case columns and `chapters` is JSON-encoded.
+- **10.5** summary cache — read before regenerating, with a deterministic `sha256` id.
+- **10.6** UI turn outcome — `done` now carries `outcome`, and the client uses it.
+- **10.8** embedding config — `EMBED_MODEL`/`OLLAMA_URL` are read from settings.
+- **10.14** exam metadata on upload — `examYear`/`examType` (camelCase or snake_case) are persisted.
+- **10.16** chapter scope — chapter page ranges now trim the source text sent to the LLM.
+- Stream failures/cancellations delete the incomplete turn and emit an `error` frame; the client no longer caches failed streams and surfaces the error.
+
 ### P1 — correctness defects
 
-#### 10.1 Turn history returns HTTP 500 after a streamed turn
+#### 10.1 Turn history returns HTTP 500 after a streamed turn — **fixed**
 
-- **Where:** `backend/app/services/rag.py` persists `citations` as a JSON list of **IDs** (`citation_ids`, lines ~213–224). `backend/app/routers/turns.py::_row_to_turn` loads that JSON and passes it as `citations` to `Turn`, whose schema expects `list[Citation]` (`backend/app/schemas.py`).
-- **Symptom:** `GET /api/sections/{id}/turns` raises a Pydantic `ValidationError`, so FastAPI returns 500. The worksheet calls this endpoint on mount, so after a turn has been persisted, reloading the section loses history and shows a query error.
-- **Verified:** Direct schema construction reproduces:
-  ```
-  ValidationError: citations.0
-    Input should be a valid dictionary or instance of Citation
-    input_value='cit-src-1-p3', input_type=str
-  ```
-- **Fix direction:** store full citation objects in `turns.citations`, or hydrate IDs via `DB.get_citation()` in `_row_to_turn`, or change the schema to `list[str]` and hydrate client-side.
+- **Where:** `backend/app/services/rag.py` persisted `citations` as a JSON list of **IDs**; `backend/app/routers/turns.py::_row_to_turn` passed those strings to `Turn`, whose schema expects `list[Citation]`.
+- **Symptom:** `GET /api/sections/{id}/turns` raised a Pydantic `ValidationError` → 500; reloading a section lost history.
+- **Fix:** `rag.py` now persists full citation objects; `_row_to_turn` normalizes both dicts and legacy `cit-{source_id}-p{page}` strings (hydrating from `sources`) and filters out turns with no `outcome`.
 
-#### 10.2 Link and pasted-text sources fail from the UI
+#### 10.2 Link and pasted-text sources fail from the UI — **fixed**
 
-- **Where:** `frontend/src/lib/api.ts:93` sends `addRichSource` as `Content-Type: application/json`. The backend endpoint (`backend/app/routers/courses.py:124–140`) declares `json_payload: Optional[str] = Form(None)` and `files: File(None)`, so FastAPI only parses multipart/form data.
-- **Symptom:** Adding a link or pasted text against the real backend returns 400 `No file or JSON payload provided`; the JSON body is ignored.
-- **Scope:** File uploads are unaffected (they use multipart).
-- **Fix direction:** declare a Pydantic body model for JSON rich sources, or send `FormData` with `json_payload` from the client.
+- **Where:** the frontend sends `addRichSource` as JSON, but the endpoint only declared `Form`/`File` parameters.
+- **Fix:** `backend/app/routers/courses.py::add_source` now inspects the content type and accepts a JSON body (validated by `AddRichSourceInput`), a `json_payload` form field, or multipart file uploads.
 
-#### 10.3 Patching source metadata returns HTTP 500 for camelCase fields
+#### 10.3 Patching source metadata returns HTTP 500 for camelCase fields — **fixed**
 
-- **Where:** `backend/app/routers/courses.py::update_source` calls `patch.model_dump(exclude_unset=True)`, producing camelCase keys (`needsReview`, `examYear`, `examType`). `Database.update_source` (`backend/app/db.py:246`) interpolates those keys directly as SQL column names, but the table uses snake_case (`needs_review`, `exam_year`, `exam_type`).
-- **Symptom:** `sqlite3.OperationalError: no such column: needsReview` → 500.
-- **Verified:** Reproduced against a temporary SQLite database.
-- **Scope:** `title`, `kind`, and `group` (quoted) work because their names match. `chapters` also fails, with `sqlite3.ProgrammingError: Error binding parameter 1: type 'list' is not supported` (the list is not JSON-encoded before binding).
-- **Fix direction:** map camelCase → snake_case and JSON-encode list fields in the router or repository.
+- **Where:** `update_source` passed camelCase keys straight to SQLite columns.
+- **Fix:** the router maps camelCase → snake_case (`needsReview`→`needs_review`, `examYear`→`exam_year`, `examType`→`exam_type`), coerces `needsReview` to an int, JSON-encodes `chapters`, and verifies the source belongs to the course (else 404).
 
 ### P2 — functional gaps
 
@@ -591,17 +597,15 @@ Prioritized by impact. “Verified” means reproduced in this session; otherwis
 - **Symptom:** Scanned/image-based PDFs and images uploaded through the UI fail with “Could not extract any text…”, even on Windows with `winocr` installed.
 - **Fix direction:** construct an `OCR` instance in the ingestion service (or a shared factory) and pass it to `convert_file`.
 
-#### 10.5 Summary cache is write-only
+#### 10.5 Summary cache is write-only — **fixed**
 
-- **Where:** `backend/app/services/study.py` calls `DB.set_study_cache(...)`, but no code calls `DB.get_study_cache(...)` (`backend/app/db.py:339`).
-- **Symptom:** Repeated identical summaries re-run the LLM; the `study_cache` table grows without being read. The cache id uses Python’s randomized `hash()` for the scope, so ids also change across process restarts.
-- **Fix direction:** read the cache before generating, or remove the write path until caching is implemented.
+- **Where:** `backend/app/services/study.py` called `DB.set_study_cache(...)` but never read it.
+- **Fix:** `_generate_summary_async` computes a deterministic id (`sha256(canonical_scope | context)`), reads `study_cache` first, and returns the cached `SummaryResult` on a hit. The canonical scope sorts ids and serializes with `sort_keys`, so the id is stable across restarts.
 
-#### 10.6 The UI always records turns as `partial`
+#### 10.6 The UI always records turns as `partial` — **fixed**
 
-- **Where:** The SSE contract has no `outcome` event. `frontend/src/features/worksheet/WorksheetPage.tsx:127` hardcodes `outcome: 'partial'` on the final turn.
-- **Symptom:** `turn.outcome === 'incorrect'` is never true, so correction styling/behavior never activates. Persisted turns do carry the server’s outcome, but the client does not know it until a future refetch (which is also broken by 10.1).
-- **Fix direction:** emit an `outcome` event (or include it in `done`) and use it client-side.
+- **Where:** `frontend/src/features/worksheet/WorksheetPage.tsx` hardcoded `outcome: 'partial'` on the final turn.
+- **Fix:** the backend includes `outcome` in the `done` frame (`StreamEvent` updated in `frontend/src/lib/types.ts`), and the worksheet uses it. The client also detects a missing `done`/`error` frame, does not cache failed streams, restores the answer, clears the live turn, and invalidates the turn query.
 
 #### 10.7 The backend must run from `backend/`, and paths are CWD-relative
 
@@ -610,11 +614,10 @@ Prioritized by impact. “Verified” means reproduced in this session; otherwis
 - **Verified:** `python -c "from app.main import app"` from the repo root fails; the same command from `backend/` succeeds.
 - **Mitigation:** always `cd backend` (the start script does) or activate a launcher that sets the working directory.
 
-#### 10.8 Embedding configuration ignores `EMBED_MODEL` and `OLLAMA_URL`
+#### 10.8 Embedding configuration ignores `EMBED_MODEL` and `OLLAMA_URL` — **fixed**
 
-- **Where:** `backend/ingestion/vector_store.py:20–21` hardcodes `nomic-embed-text` and `http://localhost:11434`. `backend/app/config.py` exposes both settings, but nothing passes them to `OllamaEmbeddings`.
-- **Symptom:** Changing `.env` has no effect on embeddings; switching models requires editing code (and rebuilding all indexes).
-- **Fix direction:** pass `settings.EMBED_MODEL` / `settings.OLLAMA_URL` into `OllamaEmbeddings`.
+- **Where:** `backend/ingestion/vector_store.py` hardcoded `nomic-embed-text` and `http://localhost:11434`.
+- **Fix:** the module now reads `settings.CHROMA_ROOT`, `settings.EMBED_MODEL`, and `settings.OLLAMA_URL`, falling back to environment variables when imported standalone (the ingestion CLI). Changing `.env` now affects embeddings (rebuild indexes after switching models).
 
 ### P3 — operational and quality issues
 
@@ -638,18 +641,19 @@ Prioritized by impact. “Verified” means reproduced in this session; otherwis
 
 - `backend/app/routers/courses.py:155` does `await file.read()` before writing a temp file. Large PDFs can spike memory; consider streaming to disk with a size limit.
 
-#### 10.14 `UPLOAD_DIR` is unused; exam metadata is ignored on upload
+#### 10.14 `UPLOAD_DIR` is unused; exam metadata is ignored on upload — **partially fixed**
 
-- `settings.UPLOAD_DIR` is declared but never referenced. Uploaded files are converted directly into `processed_md/<course>/`.
-- `add_source` accepts `exam_year` / `exam_type` form fields but does not pass them to `process_file`, which sets those columns to `NULL`.
+- `settings.UPLOAD_DIR` is still declared but never referenced. Uploaded files are converted directly into `processed_md/<course>/`.
+- **Fixed:** `add_source` now reads `examYear`/`exam_type` (camelCase or snake_case) from the form and persists them via `DB.update_source` after conversion; rich (JSON) sources persist `examYear`/`examType`/`chapters` too.
 
 #### 10.15 `scripts/chat.py` is a legacy CLI with divergent configuration
 
 - `backend/scripts/chat.py` hardcodes `ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")`, builds its own prompt (including an “Elden Ring” easter egg), and does not use `app.config`/`llm.py`. It is useful for quick local experiments but is not the production path.
 
-#### 10.16 Chapter-level scope is cosmetic in study generation
+#### 10.16 Chapter-level scope is cosmetic in study generation — **fixed**
 
-- `chapterIds` is used to build scope labels, but source selection only filters by `sourceIds`; chapter ids do not trim the source text. Selecting a chapter does not constrain the material sent to the LLM.
+- **Where:** `chapterIds` only built scope labels; source selection ignored chapters.
+- **Fix:** `_build_material` resolves chapter ids to their source, selects that source, and trims the source text to the chapter's `pageRange` when `<!-- page: N -->` markers are present (falling back to the full text when no markers match). Selected sections also pull in their linked sources.
 
 #### 10.17 Citation rendering fields are unimplemented
 
@@ -657,14 +661,14 @@ Prioritized by impact. “Verified” means reproduced in this session; otherwis
 
 #### 10.18 No backend test suite
 
-- The only backend CI check is an import. There are no tests for the DB repository, ingestion, SSE generator, or study service. The P1 issues above would likely be caught by minimal route tests.
+- The only backend CI check is an import. There are no committed tests for the DB repository, ingestion, SSE generator, or study service. During the fix pass an ad-hoc `fastapi.testclient` script (temp `DB_PATH`) covered the fixed paths, but it is not checked in.
 
 ### Minor observations
 
 - `_row_to_course` performs one section query per course (N+1); negligible at current scale.
 - `Database()` is instantiated in `main.py` and again in each router/service module; schema initialization is idempotent, but the pattern is redundant.
 - The explanation is streamed even if the user never reveals it; this costs tokens and can leak a worked answer if the UI state is bypassed.
-- `study_cache` rows are never pruned.
+- `study_cache` rows are read but never pruned; there is no TTL or invalidation when a source changes.
 
 ---
 
@@ -700,25 +704,32 @@ Commands run against the current tree, with results:
 |---|---|---|
 | Frontend lint | `cd frontend && npm run lint` | Passed (no output) |
 | Frontend types | `npm run typecheck` | Passed |
-| Frontend tests | `npm test` | **4 files, 9 tests passed** |
+| Frontend tests | `npm test` | **5 files, 17 tests passed** |
 | Frontend build | `npm run build` | Passed |
 | Backend import | `cd backend && python -c "from app.main import app; print('ok')"` | `ok` |
 | Backend from repo root | `python -c "from app.main import app"` | `ModuleNotFoundError: No module named 'app'` |
 | Convert CLI | `python -m ingestion.convert --help` | Usage shown; requires `input output` |
 | Index CLI | `python -m ingestion.build_index` | Synced existing `processed_md/` course |
-| Turn schema repro | Construct `Turn` with string citations | `ValidationError` (citations.0) |
-| Source patch repro | `DB.update_source(..., {'needsReview': True})` | `OperationalError: no such column: needsReview` |
+| Backend integration (temp DB) | `python /tmp/opencode/backend_itest.py` | **29/29 checks passed** |
+| Live turn history | `curl /api/sections/{id}/turns` | 200; legacy id strings hydrated to citation objects |
+| Live rich source (JSON) | `POST /api/courses/{id}/sources` (JSON link) | 201; exam metadata persisted |
+| Live source PATCH | `PATCH .../sources/{id}` (camelCase + chapters) | 200; fields mapped |
+| Live study scope guard | `POST .../study/summary` (empty scope) | 400 |
+| Live quiz (Gemini) | `POST .../study/quiz` | 502 with `detail` (upstream Gemini **503 UNAVAILABLE**) |
 
-**Not re-run in this session:** live HTTP health checks against a running server, Playwright E2E, Docker Compose. Commands and expected outputs for those are in [§6](#6-setup) and [§9](#9-testing-and-ci).
+**Fixed-path checks (temp DB):** turn hydration + orphan hiding, JSON rich-source add, source PATCH mapping, study scope 400/404, summary cache hit (no second LLM call), deterministic cache id, quiz normalization (true/false options, non-empty citations, `correctAnswer` in options), and stream-failure cleanup (error frame + turn deleted).
+
+**Not re-run in this session:** Playwright E2E, Docker Compose. Commands and expected outputs for those are in [§6](#6-setup) and [§9](#9-testing-and-ci).
 
 **Assumptions:** Node 22.12+ and Python 3.11+ are the supported baselines (CI uses Node 22 / Python 3.11); the local machine used Node 22.22.2 / Python 3.14.4. The Gemini model id `gemini-3.5-flash-lite` is taken from the current config; confirm availability in your account before relying on it.
 
 **Open verification items.** These could not be settled from the code and the local run, and are marked rather than asserted:
 
-- `[VERIFY: gemini-3.5-flash-lite is a valid, serving model id for a current Google AI Studio key]` — it is what `config.py`, `.env.example`, and `scripts/chat.py` specify, but no live LLM call was made here.
+- `[VERIFY: gemini-3.5-flash-lite serves reliably]` — the id is what `config.py`, `.env.example`, and `scripts/chat.py` specify, and a live quiz call reached the model, but Gemini returned **503 UNAVAILABLE** ("high demand") during this session, so no successful structured generation was observed end-to-end.
 - `[VERIFY: the Docker Compose demo serves correctly on :4301 in this environment]` — `deploy/compose.yaml` and `deploy/nginx.conf` were read, not run.
-- `[VERIFY: Playwright E2E passes on this machine]` — browsers were not installed; the four unit-test files were the only frontend tests executed.
+- `[VERIFY: Playwright E2E passes on this machine]` — Chromium is installed but cannot launch: the shared libraries `libnspr4.so`, `libnss3.so`, and `libasound.so.2` are missing and cannot be installed without root (`sudo` requires a password). The Vitest suite was the only frontend test executed.
 - `[VERIFY: CI passes on GitHub]` — the workflow was validated by reading it and by running the same commands locally, but it has not run in Actions.
+- `[VERIFY: OCR uploads]` — unchanged (see [§10.4](#104-ocr-is-not-wired-into-api-uploads)); no scanned PDF was uploaded here.
 
 ---
 
@@ -755,7 +766,7 @@ citations(id, source_id, title, title_ar, page, quote, quote_ar,
 study_cache(id, course_id, scope, mode, result, generated_at)
 ```
 
-JSON-encoded columns: `sections.prerequisites`, `sections.source_ids`, `sources.chapters`, `sources.section_ids`, `turns.citations` (IDs), `citations.bbox`, `study_cache.scope`, `study_cache.result`.
+JSON-encoded columns: `sections.prerequisites`, `sections.source_ids`, `sources.chapters`, `sources.section_ids`, `turns.citations` (citation objects), `citations.bbox`, `study_cache.scope`, `study_cache.result`.
 
 ## Appendix C — Command cheat sheet
 

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { readStorage, writeStorage } from './storage';
 import {
+  emptyProgress,
   emptySubject,
   ProgressContext,
   seedProgress,
@@ -22,9 +23,16 @@ const TIER_RANK: Record<Difficulty, number> = {
   hard: 3,
 };
 
+function defaultProgress(): StudentProgress {
+  const mocksEnabled =
+    import.meta.env.VITE_ENABLE_MOCKS !== 'false' &&
+    (import.meta.env.DEV || import.meta.env.VITE_ENABLE_MOCKS === 'true');
+  return mocksEnabled ? seedProgress : emptyProgress;
+}
+
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<StudentProgress>(() =>
-    readStorage<StudentProgress>(PROGRESS_STORAGE_KEY, seedProgress)
+    readStorage<StudentProgress>(PROGRESS_STORAGE_KEY, defaultProgress())
   );
 
   const commit = (updater: (prev: StudentProgress) => StudentProgress) => {

@@ -113,10 +113,16 @@ export function WorksheetPage() {
     let note = '';
     let explanation = '';
     let citations: Citation[] = [];
+    let outcome: Turn['outcome'] = 'partial';
+    let sawDone = false;
 
     try {
       for await (const event of api.turns.stream(sectionId, created.id, controller.signal)) {
         handleStreamEvent(event);
+      }
+
+      if (!sawDone) {
+        throw new Error('Stream ended before completion');
       }
 
       const finalTurn: Turn = {
@@ -124,7 +130,7 @@ export function WorksheetPage() {
         note,
         explanation,
         citations,
-        outcome: 'partial',
+        outcome,
       };
 
       setLiveTurn(null);
@@ -133,12 +139,16 @@ export function WorksheetPage() {
         return [...rest, finalTurn];
       });
       setAnnouncement(t('tutorNoteReady'));
+      queryClient.invalidateQueries({ queryKey: ['turns', sectionId] });
       queryClient.invalidateQueries({ queryKey: ['section', courseId, sectionId] });
       queryClient.invalidateQueries({ queryKey: ['course', courseId] });
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
+      controller.abort();
+      setLiveTurn(null);
       setError(t('streamError'));
       setAnswer(text);
+      queryClient.invalidateQueries({ queryKey: ['turns', sectionId] });
     } finally {
       setPhase('idle');
       setBusy(false);
@@ -171,9 +181,10 @@ export function WorksheetPage() {
           }
           break;
         case 'error':
-          setError(event.message);
-          break;
+          throw new Error(event.message || 'Stream error');
         case 'done':
+          sawDone = true;
+          if (event.outcome) outcome = event.outcome;
           break;
       }
     }

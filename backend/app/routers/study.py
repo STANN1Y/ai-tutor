@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.db import Database
 from app.schemas import StudyScope, SummaryRequest, QuizRequest
-from app.services.study import generate_summary, generate_quiz
+from app.services.study import ScopeError, generate_summary, generate_quiz
 
 DB = Database()
 router = APIRouter()
@@ -18,6 +18,8 @@ def summary(course_id: str, request: SummaryRequest):
         raise HTTPException(status_code=404, detail="Course not found")
     try:
         return generate_summary(course_id, request.scope, request.mode)
+    except ScopeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
@@ -35,6 +37,8 @@ def quiz(course_id: str, request: QuizRequest):
             {"count": request.count, "type": request.type, "difficulty": request.difficulty},
         )
         return questions
+    except ScopeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:

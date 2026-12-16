@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.config import settings
 from app.db import Database
@@ -121,58 +122,139 @@ def list_sources(course_id: str):
 
 
 @router.post("/api/courses/{course_id}/sources", response_model=list[Source], status_code=201)
-async def add_source(
-    course_id: str,
-    files: Optional[list[UploadFile]] = File(None),
-    kind: Optional[str] = Form(None),
-    group: Optional[str] = Form(None),
-    exam_year: Optional[str] = Form(None),
-    exam_type: Optional[str] = Form(None),
-    json_payload: Optional[str] = Form(None),
-):
+async def add_source(course_id: str, request: Request):
     if not DB.get_course(course_id):
         raise HTTPException(status_code=404, detail="Course not found")
 
-    if json_payload:
-        # Rich source (link / pasted text) as JSON body.
-        import json as _json
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        try:
+            payload = AddRichSourceInput(**body)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid source payload: {exc}")
+        return [await _store_rich_source(course_id, payload)]
 
-        data = _json.loads(json_payload)
-        payload = AddRichSourceInput(**data)
-        if payload.kind == "link" and payload.url:
-            return [await process_link(course_id, payload.title, payload.url, payload.group)]
-        if payload.pastedText:
-            return [(await process_paste(course_id, payload.title, payload.pastedText, payload.kind, payload.group))[0]]
-        raise HTTPException(status_code=400, detail="Rich source needs a url or pastedText")
+    form = await request.form()
+    json_payload = form.get("json_payload")
+    if isinstance(json_payload, str) and json_payload.strip():
+        try:
+            payload = AddRichSourceInput(**json.loads(json_payload))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid source payload: {exc}")
+        return [await _store_rich_source(course_id, payload)]
 
-    if not files:
+    uploads = [
+        item for item in form.getlist("files")
+        if isinstance(item, StarletteUploadFile)
+    ]
+    if not uploads:
         raise HTTPException(status_code=400, detail="No file or JSON payload provided")
+
+    kind = _form_text(form, "kind")
+    group = _form_text(form, "group")
+    exam_year = _form_text(form, "examYear") or _form_text(form, "exam_year")
+    exam_type = _form_text(form, "examType") or _form_text(form, "exam_type")
 
     sources: list[Source] = []
     import tempfile
-    for file in files:
-        resolved_kind = kind or _infer_kind(file.filename)
+    for file in uploads:
+        filename = file.filename or "upload"
+        resolved_kind = kind or _infer_kind(filename)
         contents = await file.read()
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file.filename).suffix if file.filename else "")
+        tmp = tempfile.NamedTemporaryFile(
+            delete=False, suffix=Path(filename).suffix if filename else ""
+        )
         tmp.write(contents)
         tmp.close()
         tmp_path = Path(tmp.name)
 
         try:
-            source, _section = await process_file(course_id, tmp_path, file.filename or "upload", resolved_kind, group)
+            source, _section = await process_file(
+                course_id, tmp_path, filename, resolved_kind, group
+            )
         finally:
             tmp_path.unlink(missing_ok=True)
+
+        updates: dict = {}
+        if exam_year:
+            updates["exam_year"] = exam_year
+        if exam_type:
+            updates["exam_type"] = exam_type
+        if updates:
+            row = DB.update_source(source.id, updates)
+            if row:
+                source = _row_to_source(row)
         sources.append(source)
 
     return sources
 
 
+def _form_text(form, key: str) -> Optional[str]:
+    value = form.get(key)
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return None
+
+
+async def _store_rich_source(course_id: str, payload: AddRichSourceInput) -> Source:
+    if payload.kind == "link":
+        if not payload.url:
+            raise HTTPException(status_code=400, detail="Link source needs a url")
+        source = await process_link(course_id, payload.title, payload.url, payload.group)
+    elif payload.pastedText:
+        source, _section = await process_paste(
+            course_id, payload.title, payload.pastedText, payload.kind, payload.group
+        )
+    else:
+        raise HTTPException(status_code=400, detail="Rich source needs a url or pastedText")
+
+    updates: dict = {}
+    if payload.examYear:
+        updates["exam_year"] = payload.examYear
+    if payload.examType:
+        updates["exam_type"] = payload.examType
+    if payload.chapters is not None:
+        updates["chapters"] = json.dumps(payload.chapters, ensure_ascii=False)
+    if updates:
+        row = DB.update_source(source.id, updates)
+        if row:
+            source = _row_to_source(row)
+    return source
+
+
 @router.patch("/api/courses/{course_id}/sources/{source_id}", response_model=Source)
 def update_source(course_id: str, source_id: str, patch: UpdateSourceInput):
-    if not DB.get_source(source_id):
+    existing = DB.get_source(source_id)
+    if not existing or existing.get("course_id") != course_id:
         raise HTTPException(status_code=404, detail="Source not found")
+
     data = patch.model_dump(exclude_unset=True)
-    updated = DB.update_source(source_id, data)
+    field_map = {
+        "title": "title",
+        "kind": "kind",
+        "group": "group",
+        "needsReview": "needs_review",
+        "examYear": "exam_year",
+        "examType": "exam_type",
+    }
+    db_patch: dict = {}
+    for key, value in data.items():
+        if key == "chapters":
+            db_patch["chapters"] = json.dumps(value or [], ensure_ascii=False)
+        elif key in field_map:
+            if key == "needsReview":
+                db_patch[field_map[key]] = int(bool(value))
+            else:
+                db_patch[field_map[key]] = value
+
+    updated = DB.update_source(source_id, db_patch)
     if not updated:
         raise HTTPException(status_code=404, detail="Source not found")
     return _row_to_source(updated)

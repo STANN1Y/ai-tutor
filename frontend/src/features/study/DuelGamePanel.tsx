@@ -48,6 +48,11 @@ function buildStagesFromQuestions(
   finalTitleAr: string
 ): GameStage[] {
   const baseHp = OPPONENT_HP_BY_DIFFICULTY[difficulty];
+  if (questions.length === 0) return [];
+  const hitDamage = 28;
+  const capHp = (questionsCount: number, targetHp: number) =>
+    Math.max(hitDamage, Math.min(targetHp, Math.max(1, questionsCount) * hitDamage));
+
   if (mode === 'quick' || questions.length <= 3) {
     return [
       {
@@ -55,13 +60,13 @@ function buildStagesFromQuestions(
         title: course.title,
         titleAr: course.titleAr,
         kind: 'final-challenge',
-        maxHp: baseHp,
+        maxHp: capHp(questions.length, baseHp),
         questions,
       },
     ];
   }
 
-  // Group into up to 2 chapter stages + 1 Final Mixed-Question Challenge stage
+  // Group into chapter stages by section/topic, keeping questions for the final pool.
   const bySection = new Map<string, QuizQuestion[]>();
   for (const q of questions) {
     const key = q.sectionId || q.topic;
@@ -71,18 +76,41 @@ function buildStagesFromQuestions(
   }
 
   const entries = Array.from(bySection.entries());
-  const chapterEntries = entries.slice(0, Math.min(2, Math.max(1, entries.length - 1)));
+  if (entries.length <= 1) {
+    return [
+      {
+        id: 'stage-final',
+        title: finalTitle,
+        titleAr: finalTitleAr,
+        kind: 'final-challenge',
+        maxHp: capHp(questions.length, baseHp),
+        questions,
+      },
+    ];
+  }
+
+  const chapterEntries = entries.slice(0, Math.min(2, entries.length - 1));
+  const finalPool: QuizQuestion[] = [];
   const stages: GameStage[] = chapterEntries.map(([key, qs], idx) => {
-    const sec = course.sections.find(s => s.id === key);
+    const stageQuestions = [...qs];
+    // Reserve one question from larger groups for a genuinely mixed final stage.
+    if (stageQuestions.length > 2) {
+      finalPool.push(stageQuestions.pop()!);
+    }
+    const section = course.sections.find(s => s.id === key);
     return {
       id: `stage-${idx + 1}`,
-      title: sec ? sec.title : qs[0].topic,
-      titleAr: sec ? sec.titleAr : qs[0].topicAr,
+      title: section ? section.title : stageQuestions[0]?.topic || key,
+      titleAr: section ? section.titleAr : stageQuestions[0]?.topicAr,
       kind: 'chapter',
-      sectionId: sec?.id,
-      maxHp: Math.round(baseHp * 0.55),
-      questions: qs,
+      sectionId: section?.id,
+      maxHp: capHp(stageQuestions.length, Math.round(baseHp * 0.55)),
+      questions: stageQuestions,
     };
+  });
+
+  entries.slice(chapterEntries.length).forEach(([, qs]) => {
+    finalPool.push(...qs);
   });
 
   stages.push({
@@ -90,8 +118,8 @@ function buildStagesFromQuestions(
     title: finalTitle,
     titleAr: finalTitleAr,
     kind: 'final-challenge',
-    maxHp: Math.round(baseHp * 0.75),
-    questions,
+    maxHp: capHp(finalPool.length, Math.round(baseHp * 0.75)),
+    questions: finalPool,
   });
 
   return stages;
@@ -211,7 +239,7 @@ export function DuelGamePanel({
       setWon(false);
       setPhase('playing');
     } catch {
-      setLoadError(t('errorSimulateUpload'));
+      setLoadError(t('duelStartError'));
     } finally {
       setLoading(false);
     }
@@ -325,7 +353,7 @@ export function DuelGamePanel({
         setShieldActive(false);
         msg = t('shieldAbsorbedMsg');
       } else {
-        const dmg = PLAYER_DAMAGE_BY_DIFFICULTY[difficulty];
+        const dmg = PLAYER_DAMAGE_BY_DIFFICULTY[effectiveTier];
         nextStudentHp = Math.max(0, studentHp - dmg);
         setStudentHp(nextStudentHp);
       }
@@ -343,6 +371,22 @@ export function DuelGamePanel({
         finishDuel(false, stageIndex, bestStreak, correctCount, nextTotal, xpEarnedTotal, newlyMasteredCount);
       }
     }
+  };
+
+  const quitDuel = () => {
+    setTurnOutcome(null);
+    setSelectedAnswer('');
+    setShowHint(false);
+    setBonusPending(false);
+    finishDuel(
+      false,
+      stageIndex,
+      bestStreak,
+      correctCount,
+      totalAnswered,
+      xpEarnedTotal,
+      newlyMasteredCount
+    );
   };
 
   const applyBonus = (bonus: GameBonusType) => {
@@ -540,6 +584,11 @@ export function DuelGamePanel({
             {t('adaptiveTierLabel', { tier: adaptiveLabel })}
           </span>
         )}
+        {(phase === 'playing' || phase === 'stage-clear') && (
+          <Button size="sm" variant="ghost" onClick={quitDuel}>
+            {t('quitDuelBtn')}
+          </Button>
+        )}
       </div>
 
       {/* 5-Answer Streak Bonus Selector */}
@@ -597,7 +646,7 @@ export function DuelGamePanel({
         </div>
       )}
 
-      {phase === 'playing' && activeQuestion && !bonusPending && (
+      {phase === 'playing' && activeQuestion && (
         <form onSubmit={handleSubmit} className={styles.questionCard}>
           <div className={styles.questionMeta}>
             <span>{pick(activeQuestion.topic, activeQuestion.topicAr)}</span>
@@ -711,7 +760,7 @@ export function DuelGamePanel({
                   {pick(turnOutcome.citation.title, turnOutcome.citation.titleAr)}, p.{' '}
                   {turnOutcome.citation.page}
                 </button>
-                <Button type="button" onClick={advanceQuestion}>
+                <Button type="button" onClick={advanceQuestion} disabled={bonusPending}>
                   {t('continueDuelBtn')}
                 </Button>
               </div>

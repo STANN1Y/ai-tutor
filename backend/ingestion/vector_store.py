@@ -9,6 +9,7 @@ Contract for Part 3:
 Setup (run by us, never by Part 3):
     Library().sync_course(course, files, chunk_file, file_hash)
 """
+import os
 import shutil
 from functools import lru_cache
 from pathlib import Path
@@ -16,9 +17,16 @@ from pathlib import Path
 from langchain_chroma import Chroma
 from langchain_ollama import OllamaEmbeddings
 
-DB_ROOT = "chroma_db"
-EMBED_MODEL = "nomic-embed-text"      # for Arabic + English try "bge-m3" (then rebuild everything)
-OLLAMA_URL = "http://localhost:11434"
+try:
+    from app.config import settings as _settings
+
+    DB_ROOT = _settings.CHROMA_ROOT
+    EMBED_MODEL = _settings.EMBED_MODEL
+    OLLAMA_URL = _settings.OLLAMA_URL
+except Exception:  # pragma: no cover - standalone ingestion CLI fallback
+    DB_ROOT = os.getenv("CHROMA_ROOT", "chroma_db")
+    EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
+    OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 
 @lru_cache(maxsize=1)

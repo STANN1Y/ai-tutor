@@ -110,7 +110,11 @@ export type StreamEvent =
   | { type: 'citations'; items: Citation[] }
   | { type: 'section'; sectionId: string; state: Section['state'] }
   | { type: 'error'; code: string; message: string; retryable: boolean }
-  | { type: 'done'; turnId: string };
+  | {
+      type: 'done';
+      turnId: string;
+      outcome?: 'correct' | 'partial' | 'incorrect';
+    };
 
 export interface StudyScope {
   sectionIds: string[];

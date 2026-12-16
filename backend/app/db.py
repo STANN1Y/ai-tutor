@@ -313,6 +313,11 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
+    def delete_turn(self, turn_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM turns WHERE id = ?", (turn_id,))
+            conn.commit()
+
     # ── citations ────────────────────────────────────────────────────────
     def create_citation(self, citation: dict) -> None:
         with self.connect() as conn:
@@ -341,6 +346,13 @@ class Database:
             row = conn.execute(
                 "SELECT * FROM study_cache WHERE course_id = ? AND scope = ? AND mode = ?",
                 (course_id, scope_json, mode),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def get_study_cache_by_id(self, cache_id: str) -> Optional[dict]:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM study_cache WHERE id = ?", (cache_id,)
             ).fetchone()
             return dict(row) if row else None
 

@@ -37,6 +37,9 @@ export function SummariesPanel({
     mutation.mutate(selectedMode);
   };
 
+  const blocks = Array.isArray(result?.blocks) ? result!.blocks : [];
+  const citations = Array.isArray(result?.citations) ? result!.citations : [];
+
   return (
     <section className={styles.panel} aria-labelledby="summaries-heading">
       <div className={styles.panelHead}>
@@ -55,7 +58,8 @@ export function SummariesPanel({
               key={value}
               type="button"
               className={`${styles.choiceChip} ${mode === value ? styles.choiceChipActive : ''}`}
-              onClick={() => handleGenerate(value)}
+              onClick={() => setMode(value)}
+              aria-pressed={mode === value}
               disabled={!hasScope || mutation.isPending}
             >
               {label}
@@ -65,7 +69,11 @@ export function SummariesPanel({
       </div>
 
       <div className={styles.panelActions}>
-        <Button onClick={() => handleGenerate(mode)} disabled={!hasScope} loading={mutation.isPending}>
+        <Button
+          onClick={() => handleGenerate(mode)}
+          disabled={!hasScope}
+          loading={mutation.isPending}
+        >
           {t('generateSummaryBtn')}
         </Button>
       </div>
@@ -80,7 +88,7 @@ export function SummariesPanel({
 
       {mutation.isError && (
         <p className={styles.errorText} role="alert">
-          {t('errorSimulateUpload')}
+          {t('summaryError')}
         </p>
       )}
 
@@ -91,24 +99,24 @@ export function SummariesPanel({
       {result && !mutation.isPending && (
         <article className={styles.summarySheet}>
           <header className={styles.summaryHeader}>
-            <h3 className={styles.summaryTitle}>{pick(result.title, result.titleAr)}</h3>
+            <h3 className={styles.summaryTitle}>{pick(result.title, result.titleAr) || t('modeSummaries')}</h3>
             {import.meta.env.VITE_ENABLE_MOCKS === 'true' && (
               <p className={styles.demoTag}>{t('demoNotice')}</p>
             )}
           </header>
 
           <div className={styles.summaryBlocks}>
-            {result.blocks.map((block, index) => {
-              const heading = pick(block.heading, block.headingAr);
-              const body = pick(block.body, block.bodyAr);
-              const formula = pick(block.formulaOrMethod, block.formulaOrMethodAr);
+            {blocks.map((block, index) => {
+              const heading = pick(block.heading, block.headingAr) || '';
+              const body = pick(block.body, block.bodyAr) || '';
+              const formula = pick(block.formulaOrMethod, block.formulaOrMethodAr) || '';
               const localizedBullets =
                 lang === 'ar' && block.bulletsAr ? block.bulletsAr : block.bullets;
 
               return (
                 <section key={index} className={styles.summaryBlock}>
                   <h4 className={styles.blockHeading}>{heading}</h4>
-                  <p className={styles.blockBody}>{body}</p>
+                  {body && <p className={styles.blockBody}>{body}</p>}
                   {formula && <pre className={styles.formulaBox}>{formula}</pre>}
                   {localizedBullets && localizedBullets.length > 0 && (
                     <ul className={styles.blockList}>
@@ -122,11 +130,11 @@ export function SummariesPanel({
             })}
           </div>
 
-          {result.citations.length > 0 && (
+          {citations.length > 0 && (
             <div className={styles.citationsFoot}>
               <h4 className={styles.citationsTitle}>{t('summaryCitationsTitle')}</h4>
               <ul className={styles.citationsList}>
-                {result.citations.map((cit, idx) => (
+                {citations.map((cit, idx) => (
                   <li key={cit.id}>
                     <button
                       type="button"

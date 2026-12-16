@@ -235,25 +235,25 @@ export function StudyPage() {
                 ))}
               </div>
 
-              {activeTab === 'summaries' && (
+              <div role="tabpanel" hidden={activeTab !== 'summaries'}>
                 <SummariesPanel
                   courseId={course.id}
                   scope={scope}
                   hasScope={hasScope}
                   onOpenCitation={setActiveCitation}
                 />
-              )}
+              </div>
 
-              {activeTab === 'quiz' && (
+              <div role="tabpanel" hidden={activeTab !== 'quiz'}>
                 <QuizPanel
                   courseId={course.id}
                   scope={scope}
                   hasScope={hasScope}
                   onOpenCitation={setActiveCitation}
                 />
-              )}
+              </div>
 
-              {activeTab === 'game' && (
+              <div role="tabpanel" hidden={activeTab !== 'game'}>
                 <DuelGamePanel
                   course={course}
                   sources={sources}
@@ -261,7 +261,7 @@ export function StudyPage() {
                   hasScope={hasScope}
                   onOpenCitation={setActiveCitation}
                 />
-              )}
+              </div>
             </div>
           </div>
         )}

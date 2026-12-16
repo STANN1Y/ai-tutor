@@ -132,6 +132,12 @@ export function QuizPanel({ courseId, scope, hasScope, onOpenCitation }: QuizPan
         </p>
       )}
 
+      {mutation.isError && (
+        <p className={styles.errorText} role="alert">
+          {t('quizError')}
+        </p>
+      )}
+
       {finished && questions.length > 0 && (
         <div className={styles.resultBox}>
           <h3 className={styles.resultTitle}>{t('quizCompleteTitle')}</h3>

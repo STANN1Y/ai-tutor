@@ -19,11 +19,45 @@ import type {
 
 const API_BASE = '/api';
 
+function errorMessageFromBody(data: unknown, fallback: string): string {
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>;
+    const detail = record.detail ?? record.message ?? record.error;
+    if (typeof detail === 'string' && detail.trim()) return detail.trim();
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map(item => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object') {
+            const msg = (item as { msg?: unknown }).msg;
+            return typeof msg === 'string' ? msg : '';
+          }
+          return '';
+        })
+        .filter(Boolean);
+      if (messages.length > 0) return messages.join('; ');
+    }
+  }
+  return fallback;
+}
+
+async function readErrorResponse(res: Response, fallback: string): Promise<string> {
+  const text = await res.text().catch(() => '');
+  if (!text) return fallback;
+  try {
+    return errorMessageFromBody(JSON.parse(text), fallback);
+  } catch {
+    return text.trim() || fallback;
+  }
+}
+
 async function fetchJson<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${url}`, options);
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error((err as { message?: string }).message || `HTTP ${res.status}`);
+    throw new Error(
+      await readErrorResponse(res, `Request failed (HTTP ${res.status})`)
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -139,33 +173,59 @@ export const api = {
     stream: function (sectionId: string, turnId: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
       return (async function* () {
         const res = await fetch(`${API_BASE}/sections/${sectionId}/turns/${turnId}/stream`, { signal });
-        if (!res.ok || !res.body) throw new Error('Stream failed');
+        if (!res.ok) {
+          throw new Error(
+            await readErrorResponse(res, `Stream failed (HTTP ${res.status})`)
+          );
+        }
+        if (!res.body) throw new Error('Stream failed');
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        let finished = false;
+
+        const parseFrame = (frame: string): StreamEvent | null => {
+          const dataLines = frame
+            .split('\n')
+            .filter(line => line.startsWith('data:'))
+            .map(line => line.slice(5).trim());
+          if (dataLines.length === 0) return null;
+          try {
+            return JSON.parse(dataLines.join('\n')) as StreamEvent;
+          } catch {
+            return null;
+          }
+        };
 
         try {
           while (true) {
             const { done, value } = await reader.read();
-            if (done) break;
+            if (done) {
+              finished = true;
+              break;
+            }
             buffer += decoder.decode(value, { stream: true });
             const frames = buffer.split('\n\n');
             buffer = frames.pop() || '';
             for (const frame of frames) {
-              const dataLines = frame
-                .split('\n')
-                .filter(line => line.startsWith('data:'))
-                .map(line => line.slice(5).trim());
-              if (dataLines.length === 0) continue;
-              try {
-                yield JSON.parse(dataLines.join('\n')) as StreamEvent;
-              } catch {
-                // Ignore malformed frames.
-              }
+              const event = parseFrame(frame);
+              if (event) yield event;
             }
           }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            const event = parseFrame(buffer);
+            if (event) yield event;
+          }
         } finally {
+          if (!finished) {
+            try {
+              await reader.cancel();
+            } catch {
+              // Ignore cancellation failures on an already-closed stream.
+            }
+          }
           reader.releaseLock();
         }
       })();

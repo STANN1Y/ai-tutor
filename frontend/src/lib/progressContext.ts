@@ -23,6 +23,13 @@ export function emptySubject(courseId: string): SubjectProgress {
   };
 }
 
+export const emptyProgress: StudentProgress = {
+  totalXp: 0,
+  bestStreak: 0,
+  subjects: {},
+  gameHistory: [],
+};
+
 export const seedProgress: StudentProgress = {
   totalXp: 135,
   bestStreak: 4,

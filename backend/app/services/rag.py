@@ -16,6 +16,7 @@ Event order:
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timezone
 from typing import AsyncIterator, Optional
@@ -157,77 +158,105 @@ async def rag_stream(
 
     section = DB.get_section(section_id)
     if not section:
+        try:
+            DB.delete_turn(turn_id)
+        except Exception:
+            pass
         yield frame({"type": "error", "code": "not-found", "message": "Section not found", "retryable": False})
         yield frame({"type": "done", "turnId": turn_id})
         return
 
-    course = DB.get_course(section["course_id"]) or {}
-    user_answer = turn.get("answer") or ""
-    section_prompt = section.get("prompt") or "Respond to the prompt."
+    completed = False
+    try:
+        course = DB.get_course(section["course_id"]) or {}
+        user_answer = turn.get("answer") or ""
+        section_prompt = section.get("prompt") or "Respond to the prompt."
 
-    # --- status: reading ---
-    yield frame({"type": "status", "phase": "reading"})
+        # --- status: reading ---
+        yield frame({"type": "status", "phase": "reading"})
 
-    # --- retrieve context (section-scoped) ---
-    context, cited = await _retrieve(section["course_id"], section_id, section_prompt, k=8)
+        # --- retrieve context (section-scoped) ---
+        context, cited = await _retrieve(section["course_id"], section_id, section_prompt, k=8)
 
-    # --- status: marking ---
-    yield frame({"type": "status", "phase": "marking"})
+        # --- status: marking ---
+        yield frame({"type": "status", "phase": "marking"})
 
-    # --- stream the margin note ---
-    note_chunks: list[str] = []
-    note_system = NOTE_SYSTEM
-    note_user = (
-        f"COURSE: {_course_display(course)}\n"
-        f"SECTION PROMPT:\n{section_prompt}\n\n"
-        f"READING CONTEXT:\n{context or '(no context available)'}\n\n"
-        f"STUDENT ANSWER:\n{user_answer}"
-    )
-    async for piece in astream_text(note_system, note_user, temperature=0.4):
-        note_chunks.append(piece)
-        yield frame({"type": "note", "text": "".join(note_chunks)})
-    note = "".join(note_chunks)
-
-    # --- grade the answer ---
-    outcome, reason = await _grade(context, section_prompt, user_answer)
-
-    # --- citations ---
-    citations = [c.model_dump() for c, _ in cited]
-    yield frame({"type": "citations", "items": citations})
-
-    # --- stream the explanation ---
-    expl_chunks: list[str] = []
-    expl_user = (
-        f"COURSE: {_course_display(course)}\n"
-        f"SECTION PROMPT:\n{section_prompt}\n\n"
-        f"READING CONTEXT:\n{context or '(no context available)'}\n\n"
-        f"STUDENT ANSWER:\n{user_answer}\n\n"
-        f"TUTOR NOTE: {note}"
-    )
-    async for piece in astream_text(EXPLANATION_SYSTEM, expl_user, temperature=0.4):
-        expl_chunks.append(piece)
-        yield frame({"type": "explanation", "text": "".join(expl_chunks)})
-    explanation = "".join(expl_chunks)
-
-    # --- persist turn + possibly complete the section ---
-    citation_ids = [c["id"] for c in citations]
-    turn_count = len(DB.list_turns(section_id))
-    complete = outcome == "correct" or turn_count >= 3
-    if complete:
-        DB.update_section_state(section_id, "complete")
-
-    DB.update_turn(
-        turn_id,
-        {
-            "note": note,
-            "explanation": explanation,
-            "citations": json.dumps(citation_ids),
-            "outcome": outcome,
-        },
-    )
-
-    if complete:
-        yield frame(
-            {"type": "section", "sectionId": section_id, "state": "complete"}
+        # --- stream the margin note ---
+        note_chunks: list[str] = []
+        note_system = NOTE_SYSTEM
+        note_user = (
+            f"COURSE: {_course_display(course)}\n"
+            f"SECTION PROMPT:\n{section_prompt}\n\n"
+            f"READING CONTEXT:\n{context or '(no context available)'}\n\n"
+            f"STUDENT ANSWER:\n{user_answer}"
         )
-    yield frame({"type": "done", "turnId": turn_id})
+        async for piece in astream_text(note_system, note_user, temperature=0.4):
+            note_chunks.append(piece)
+            yield frame({"type": "note", "text": "".join(note_chunks)})
+        note = "".join(note_chunks)
+
+        # --- grade the answer ---
+        outcome, reason = await _grade(context, section_prompt, user_answer)
+
+        # --- citations ---
+        citations = [c.model_dump() for c, _ in cited]
+        yield frame({"type": "citations", "items": citations})
+
+        # --- stream the explanation ---
+        expl_chunks: list[str] = []
+        expl_user = (
+            f"COURSE: {_course_display(course)}\n"
+            f"SECTION PROMPT:\n{section_prompt}\n\n"
+            f"READING CONTEXT:\n{context or '(no context available)'}\n\n"
+            f"STUDENT ANSWER:\n{user_answer}\n\n"
+            f"TUTOR NOTE: {note}"
+        )
+        async for piece in astream_text(EXPLANATION_SYSTEM, expl_user, temperature=0.4):
+            expl_chunks.append(piece)
+            yield frame({"type": "explanation", "text": "".join(expl_chunks)})
+        explanation = "".join(expl_chunks)
+
+        # --- persist turn + possibly complete the section ---
+        prior_completed = sum(
+            1
+            for row in DB.list_turns(section_id)
+            if row.get("outcome") is not None and row.get("id") != turn_id
+        )
+        turn_count = prior_completed + 1
+        complete = outcome == "correct" or turn_count >= 3
+
+        DB.update_turn(
+            turn_id,
+            {
+                "note": note,
+                "explanation": explanation,
+                "citations": json.dumps(citations, ensure_ascii=False),
+                "outcome": outcome,
+            },
+        )
+        completed = True
+
+        if complete:
+            DB.update_section_state(section_id, "complete")
+            yield frame(
+                {"type": "section", "sectionId": section_id, "state": "complete"}
+            )
+        yield frame({"type": "done", "turnId": turn_id, "outcome": outcome})
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"[rag_stream] turn {turn_id} failed: {exc}", flush=True)
+        yield frame(
+            {
+                "type": "error",
+                "code": "generation-failed",
+                "message": "The tutor couldn't finish this response. Please try again.",
+                "retryable": True,
+            }
+        )
+    finally:
+        if not completed:
+            try:
+                DB.delete_turn(turn_id)
+            except Exception:
+                pass

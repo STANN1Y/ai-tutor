@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ProgressProvider } from './progress';
 import { getLevelInfo, getTopicAnalysis, useProgress } from './progressContext';
@@ -46,6 +46,21 @@ function ProgressHarness() {
 }
 
 describe('progress mastery engine', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('starts empty in real mode (no demo progress leak)', () => {
+    vi.stubEnv('VITE_ENABLE_MOCKS', 'false');
+    render(
+      <ProgressProvider>
+        <ProgressHarness />
+      </ProgressProvider>
+    );
+    expect(screen.getByTestId('total-xp')).toHaveTextContent('0');
+    expect(screen.getByTestId('subj-xp')).toHaveTextContent('0');
+  });
+
   it('computes levels and XP remainder cleanly', () => {
     expect(getLevelInfo(0)).toEqual({ level: 1, intoLevel: 0, needed: 100, pct: 0, nextLevel: 2 });
     expect(getLevelInfo(135)).toEqual({ level: 2, intoLevel: 35, needed: 100, pct: 35, nextLevel: 3 });
