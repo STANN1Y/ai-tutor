@@ -111,6 +111,13 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 The PowerShell scripts use `backend\.venv\Scripts\python.exe` automatically when it exists, and write logs/PIDs to `%TEMP%\margin-*`.
 
+> **Windows Python gotcha:** the Microsoft Store `python.exe` alias can shadow your real interpreter ("Python was not found…"). The scripts now verify the interpreter actually runs and prefer the `py` launcher, so make sure `py -3 --version` works. If you need to point at a specific interpreter, set `$env:MARGIN_PYTHON = 'C:\Path\to\python.exe'` before running. The recommended setup is a project venv:
+> ```powershell
+> cd backend
+> py -3 -m venv .venv
+> .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+> ```
+
 ## Ingestion Pipeline (Adding Courses)
 
 1. **Place source files** in `backend/raw_materials/<COURSE_NAME>/` (PDFs, .md, .txt, images).

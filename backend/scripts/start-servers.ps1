@@ -48,12 +48,36 @@ function Get-PidFromFile {
     return $null
 }
 
-function Get-PythonExe {
+# True when an interpreter actually runs (skips the Microsoft Store alias stub,
+# which prints "Python was not found" and exits non-zero).
+function Test-PythonExe {
+    param([string]$Exe, [string[]]$Prefix = @())
+    try {
+        $output = & $Exe @Prefix '--version' 2>&1
+        return ($LASTEXITCODE -eq 0 -and ("$output" -match 'Python \d'))
+    }
+    catch {
+        return $false
+    }
+}
+
+# Returns @{ File = <exe>; Args = <prefix args> } for a working interpreter.
+function Get-PythonCommand {
+    if ($env:MARGIN_PYTHON -and (Test-PythonExe -Exe $env:MARGIN_PYTHON)) {
+        return @{ File = $env:MARGIN_PYTHON; Args = @() }
+    }
     $venv = Join-Path $RootDir '.venv\Scripts\python.exe'
-    if (Test-Path -LiteralPath $venv) { return $venv }
-    if (Get-Command python -ErrorAction SilentlyContinue) { return 'python' }
-    if (Get-Command py -ErrorAction SilentlyContinue) { return 'py' }
-    throw 'Python not found. Install Python 3.11+ or create backend\.venv.'
+    if (Test-Path -LiteralPath $venv) {
+        return @{ File = $venv; Args = @() }
+    }
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        if (Test-PythonExe -Exe 'py' -Prefix @('-3')) { return @{ File = 'py'; Args = @('-3') } }
+        if (Test-PythonExe -Exe 'py') { return @{ File = 'py'; Args = @() } }
+    }
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        if (Test-PythonExe -Exe 'python') { return @{ File = 'python'; Args = @() } }
+    }
+    throw 'Python not found. Install Python 3.11+ from python.org, or create the venv: py -3 -m venv .venv'
 }
 
 # True when the PID file points at a live process whose command line matches
@@ -91,9 +115,9 @@ elseif (Test-PortInUse -Port $BackendPort) {
 }
 else {
     Write-Host "==> Starting backend on http://localhost:$BackendPort ..."
-    $python = Get-PythonExe
-    $proc = Start-Process -FilePath $python `
-        -ArgumentList @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$BackendPort") `
+    $python = Get-PythonCommand
+    $proc = Start-Process -FilePath $python.File `
+        -ArgumentList ($python.Args + @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$BackendPort")) `
         -WorkingDirectory $RootDir `
         -RedirectStandardOutput $BackendLog -RedirectStandardError $BackendErrLog `
         -PassThru -WindowStyle Hidden

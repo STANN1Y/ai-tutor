@@ -34,12 +34,35 @@ if ($Help) {
     exit 0
 }
 
-function Get-PythonExe {
+# True when an interpreter actually runs (skips the Microsoft Store alias stub).
+function Test-PythonExe {
+    param([string]$Exe, [string[]]$Prefix = @())
+    try {
+        $output = & $Exe @Prefix '--version' 2>&1
+        return ($LASTEXITCODE -eq 0 -and ("$output" -match 'Python \d'))
+    }
+    catch {
+        return $false
+    }
+}
+
+# Returns @{ File = <exe>; Args = <prefix args> } for a working interpreter.
+function Get-PythonCommand {
+    if ($env:MARGIN_PYTHON -and (Test-PythonExe -Exe $env:MARGIN_PYTHON)) {
+        return @{ File = $env:MARGIN_PYTHON; Args = @() }
+    }
     $venv = Join-Path $RootDir '.venv\Scripts\python.exe'
-    if (Test-Path -LiteralPath $venv) { return $venv }
-    if (Get-Command python -ErrorAction SilentlyContinue) { return 'python' }
-    if (Get-Command py -ErrorAction SilentlyContinue) { return 'py' }
-    throw 'Python not found. Install Python 3.11+ or create backend\.venv.'
+    if (Test-Path -LiteralPath $venv) {
+        return @{ File = $venv; Args = @() }
+    }
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        if (Test-PythonExe -Exe 'py' -Prefix @('-3')) { return @{ File = 'py'; Args = @('-3') } }
+        if (Test-PythonExe -Exe 'py') { return @{ File = 'py'; Args = @() } }
+    }
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        if (Test-PythonExe -Exe 'python') { return @{ File = 'python'; Args = @() } }
+    }
+    throw 'Python not found. Install Python 3.11+ from python.org, or create the venv: py -3 -m venv .venv'
 }
 
 # Resolve a setting from the backend config; relative values are resolved
@@ -50,8 +73,9 @@ function Resolve-Setting {
     $value = ''
     Push-Location $RootDir
     try {
-        $value = & (Get-PythonExe) -c "from app.config import settings; print(getattr(settings, '$Name'))" 2>$null |
-            Select-Object -First 1
+        $py = Get-PythonCommand
+        $pyArgs = $py.Args + @('-c', "from app.config import settings; print(getattr(settings, '$Name'))")
+        $value = & $py.File @pyArgs 2>$null | Select-Object -First 1
     }
     catch {
         $value = ''
