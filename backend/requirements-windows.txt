@@ -1,4 +1,7 @@
-# Windows-only OCR dependencies (used by convert.py OCR path).
-# Install only on Windows: pip install -r requirements-windows.txt
+# Windows-only OCR dependencies, used by ingestion/convert.py when a PDF/image
+# has no extractable text. Install only on Windows:
+#   pip install -r requirements-windows.txt
+#   uv pip install -r requirements-windows.txt
+
 winocr
 pywin32

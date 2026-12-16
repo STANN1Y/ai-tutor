@@ -1,21 +1,28 @@
-# Part 1 (convert.py)
-pymupdf
-pymupdf4llm
-markitdown[all]
-pillow
+# Backend dependencies (Python 3.11+).
+# Versions pinned to the set verified with the current codebase.
+#   pip install -r requirements.txt
+#   uv pip install -r requirements.txt
 
-# Part 2 (chunker + vector DB)
-langchain-core
-langchain-text-splitters
-langchain-chroma
-langchain-ollama
+# Part 1 — ingestion: PDF/office → Markdown (ingestion/convert.py)
+pymupdf==2.2
+pymupdf4llm==2.2
+markitdown[all]==0.1.10
+pillow==13.0.0
 
-# Part 3 (LangChain RAG)
-langchain-google-genai
-python-dotenv
+# Part 2 — chunking + per-course vector store (ingestion/chunker.py, vector_store.py)
+langchain-core==1.9.4
+langchain-text-splitters==1.2.0
+langchain-chroma==1.2.0
+langchain-ollama==1.2.0
 
-# Part 4 (HTTP API service)
-fastapi
-uvicorn[standard]
-python-multipart
-pydantic-settings
+# Part 3 — LLM + RAG (app/llm.py, app/services/rag.py)
+langchain-google-genai==4.6.0
+python-dotenv==1.2.4
+
+# Part 4 — HTTP API service (app/main.py, app/routers/*)
+fastapi==0.167.0
+starlette==1.10.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-multipart==0.0.34   # required by FastAPI for form/file uploads

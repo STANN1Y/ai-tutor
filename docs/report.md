@@ -111,7 +111,7 @@ Current maturity: a usable **single-user, local-first** application. The main fl
 | Deploy | nginx:stable-alpine + Docker Compose | Static demo on `:4301` |
 | CI | GitHub Actions | Node 22, Python 3.11 |
 
-Backend dependencies are **not pinned** (`backend/requirements.txt`), so builds are not reproducible across time. The local toolchain used for this report was Node `v22.22.2`, npm `10.9.7`, and Python `3.14.4`.
+Backend dependencies are **pinned** in `backend/requirements.txt` (see [§10.11](#1011-backend-dependencies-are-unpinned--fixed)). The local toolchain used for this report was Node `v22.22.2`, npm `10.9.7`, and Python `3.14.4`.
 
 ---
 
@@ -578,6 +578,7 @@ The following were corrected and re-verified (see [§13](#13-verification-log)):
 - **10.5** summary cache — read before regenerating, with a deterministic `sha256` id.
 - **10.6** UI turn outcome — `done` now carries `outcome`, and the client uses it.
 - **10.8** embedding config — `EMBED_MODEL`/`OLLAMA_URL` are read from settings.
+- **10.11** backend dependencies — `requirements.txt` now pins every direct dependency and lists `pydantic`/`starlette`.
 - **10.14** exam metadata on upload — `examYear`/`examType` (camelCase or snake_case) are persisted.
 - **10.16** chapter scope — chapter page ranges now trim the source text sent to the LLM.
 - Stream failures/cancellations delete the incomplete turn and emit an `error` frame; the client no longer caches failed streams and surfaces the error.
@@ -640,9 +641,9 @@ The following were corrected and re-verified (see [§13](#13-verification-log)):
 
 - There is no login, session, user table, or authorization. The app is intended for local/single-user use. Do not expose it publicly as-is; uploaded content and prompts are sent to Gemini/Ollama, and CORS is the only browser boundary.
 
-#### 10.11 Backend dependencies are unpinned
+#### 10.11 Backend dependencies are unpinned — **fixed**
 
-- `backend/requirements.txt` lists packages without versions. This makes builds non-reproducible and can break CI or deployments when upstream releases change. CI targets Python 3.11; the local environment used Python 3.14.
+- `backend/requirements.txt` now pins every direct dependency (`==`) to the set verified with the current code, and adds `pydantic`/`starlette`, which the code imports directly. All pinned versions declare Python 3.11 support, so the CI baseline still holds. `requirements-windows.txt` (`winocr`, `pywin32`) remains unpinned because those versions could not be verified on this host.
 
 #### 10.12 Production builds emit sourcemaps
 
@@ -728,6 +729,8 @@ Commands run against the current tree, with results:
 | Live source PATCH | `PATCH .../sources/{id}` (camelCase + chapters) | 200; fields mapped |
 | Live study scope guard | `POST .../study/summary` (empty scope) | 400 |
 | Live quiz (Gemini) | `POST .../study/quiz` | 502 with `detail` (upstream Gemini **503 UNAVAILABLE**) |
+| Backend deps consistency | `cd backend && python -m pip check` | `No broken requirements found.` |
+| Requirements ↔ imports | AST scan of `backend/**/*.py` vs `requirements*.txt` | Every third-party import covered; no unused entries |
 
 **Fixed-path checks (temp DB):** turn hydration + orphan hiding, JSON rich-source add, source PATCH mapping, study scope 400/404, summary cache hit (no second LLM call), deterministic cache id, quiz normalization (true/false options, non-empty citations, `correctAnswer` in options), and stream-failure cleanup (error frame + turn deleted).
 
