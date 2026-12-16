@@ -15,7 +15,7 @@ A course-agnostic RAG tutor. The front end (`frontend/`) is a React + Vite app (
 │   │   ├── schemas.py # Pydantic models (API contract)
 │   │   └── main.py    # FastAPI app + CORS + router mounting
 │   ├── ingestion/     # convert.py, chunker.py, vector_store.py, build_index.py
-│   ├── scripts/       # chat.py (CLI RAG), start-servers.sh, stop-servers.sh, clear-library.sh
+│   ├── scripts/       # chat.py (CLI RAG), start/stop/clear-library (.sh + .ps1)
 │   ├── raw_materials/ # source PDFs / markdown per course (gitignored)
 │   ├── processed_md/  # converted markdown per course (gitignored)
 │   ├── chroma_db/     # per-course vector indexes (gitignored)
@@ -91,11 +91,25 @@ VITE_ENABLE_MOCKS=false npm run dev
 > - `VITE_ENABLE_MOCKS=false` — proxies `/api` to the real FastAPI backend.
 
 ### Server Control Scripts
+
+**Linux / macOS (bash):**
 ```bash
 ./backend/scripts/start-servers.sh   # starts both (idempotent)
 ./backend/scripts/stop-servers.sh    # stops both
 ./backend/scripts/clear-library.sh --confirm  # wipes state.db, chroma_db/, processed_md/
 ```
+
+**Windows (PowerShell):**
+```powershell
+.\backend\scripts\start-servers.ps1            # starts both (idempotent)
+.\backend\scripts\stop-servers.ps1             # stops both
+.\backend\scripts\clear-library.ps1 -Confirm   # wipes state.db, chroma_db\, processed_md\
+```
+If PowerShell blocks the scripts, allow local scripts once:
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+The PowerShell scripts use `backend\.venv\Scripts\python.exe` automatically when it exists, and write logs/PIDs to `%TEMP%\margin-*`.
 
 ## Ingestion Pipeline (Adding Courses)
 

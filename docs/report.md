@@ -133,7 +133,7 @@ Backend dependencies are **not pinned** (`backend/requirements.txt`), so builds 
 │   │   ├── chunker.py         # page/block-aware chunking
 │   │   ├── vector_store.py    # per-course Chroma + Ollama embeddings
 │   │   └── build_index.py     # bulk index from processed_md/
-│   ├── scripts/               # chat.py + start/stop/clear scripts
+│   ├── scripts/               # chat.py + start/stop/clear scripts (.sh + .ps1)
 │   ├── requirements.txt
 │   ├── requirements-windows.txt
 │   └── .env.example
@@ -424,19 +424,28 @@ Vite serves on `http://localhost:4300` with `strictPort: true`, and proxies `/ap
 
 ### 6.4 Start/stop scripts
 
+**Linux / macOS (bash):**
 ```bash
 ./backend/scripts/start-servers.sh   # idempotent start of backend + frontend
 ./backend/scripts/stop-servers.sh    # graceful stop, then force-kill fallback
 ./backend/scripts/clear-library.sh --confirm  # wipes state.db, chroma_db/, processed_md/
 ```
 
+**Windows (PowerShell):**
+```powershell
+.\backend\scripts\start-servers.ps1            # idempotent start of backend + frontend
+.\backend\scripts\stop-servers.ps1             # stop tracked processes + port sweep
+.\backend\scripts\clear-library.ps1 -Confirm   # wipes state.db, chroma_db\, processed_md\
+```
+
 Notes:
 
-- The scripts use the ambient `python3` and `npm`. If you created a virtualenv, **activate it before running them**, or the backend will miss its dependencies.
-- `start-servers.sh` is idempotent: it starts a server only when it is neither tracked by a live PID file nor already listening on its port. If a port is busy without a matching PID file, it reports that and does not start a second (doomed) instance or truncate the running server's log.
-- `stop-servers.sh` checks that a tracked PID still looks like the expected process before killing it, kills the process tree (npm → sh → vite), and then sweeps any remaining listeners on ports 8000/4300 (via `ss`, `lsof`, or `fuser`). The sweep is port-scoped, so it never matches unrelated processes.
-- `clear-library.sh` resolves `DB_PATH`/`DATA_ROOT`/`CHROMA_ROOT` from the backend config (`.env` + environment) and falls back to the defaults under `backend/`; it also removes SQLite `-wal`/`-shm` sidecars. It deletes `state.db`, `chroma_db/`, and `processed_md/`; it does **not** delete `raw_materials/` (the CLI input directory).
-- Logs/PIDs go to `/tmp/margin-*.log` and `/tmp/margin-*.pid`. The PID file names are fixed, so two checkouts on the same machine share them (see [§10 minor observations](#minor-observations)).
+- The scripts use the ambient `python3` (bash) / `python` (PowerShell) and `npm`. If you created a virtualenv, **activate it before running them**; the PowerShell scripts also auto-detect `backend\.venv\Scripts\python.exe`.
+- `start-servers` (both variants) is idempotent: it starts a server only when it is neither tracked by a live PID file nor already listening on its port. If a port is busy without a matching PID file, it reports that and does not start a second (doomed) instance or truncate the running server's log.
+- `stop-servers` (both variants) checks that a tracked PID still looks like the expected process before killing it, kills the process tree (npm → sh/node/vite), and then sweeps any remaining listeners on ports 8000/4300 (bash via `ss`/`lsof`/`fuser`; PowerShell via `Get-NetTCPConnection`). The sweep is port-scoped, so it never matches unrelated processes.
+- `clear-library` (both variants) resolves `DB_PATH`/`DATA_ROOT`/`CHROMA_ROOT` from the backend config (`.env` + environment) and falls back to the defaults under `backend/`; it also removes SQLite `-wal`/`-shm` sidecars. It deletes `state.db`, `chroma_db/`, and `processed_md/`; it does **not** delete `raw_materials/` (the CLI input directory).
+- Logs/PIDs go to `/tmp/margin-*.log` and `/tmp/margin-*.pid` on Linux/macOS, and `%TEMP%\margin-*.log` / `*.pid` on Windows. The PID file names are fixed, so two checkouts on the same machine share them (see [§10 minor observations](#minor-observations)).
+- On Windows, the bash scripts are not usable (they rely on `ss`/`lsof`/`pgrep`/`pkill` and `python3`); use the `.ps1` scripts or WSL.
 
 ### 6.5 Adding a first course
 
@@ -671,7 +680,7 @@ The following were corrected and re-verified (see [§13](#13-verification-log)):
 - `Database()` is instantiated in `main.py` and again in each router/service module; schema initialization is idempotent, but the pattern is redundant.
 - The explanation is streamed even if the user never reveals it; this costs tokens and can leak a worked answer if the UI state is bypassed.
 - `study_cache` rows are read but never pruned; there is no TTL or invalidation when a source changes.
-- `start-servers.sh`/`stop-servers.sh` use fixed `/tmp/margin-*.pid` paths, so two checkouts on the same machine would share PID files; the stop script's PID-ownership check limits the damage but does not fully isolate them.
+- `start-servers`/`stop-servers` use fixed `/tmp/margin-*.pid` (Linux/macOS) and `%TEMP%\margin-*.pid` (Windows) paths, so two checkouts on the same machine would share PID files; the stop script's PID-ownership check limits the damage but does not fully isolate them.
 
 ---
 
@@ -732,6 +741,7 @@ Commands run against the current tree, with results:
 - `[VERIFY: the Docker Compose demo serves correctly on :4301 in this environment]` — `deploy/compose.yaml` and `deploy/nginx.conf` were read, not run.
 - `[VERIFY: Playwright E2E passes on this machine]` — Chromium is installed but cannot launch: the shared libraries `libnspr4.so`, `libnss3.so`, and `libasound.so.2` are missing and cannot be installed without root (`sudo` requires a password). The Vitest suite was the only frontend test executed.
 - `[VERIFY: CI passes on GitHub]` — the workflow was validated by reading it and by running the same commands locally, but it has not run in Actions.
+- `[VERIFY: the Windows PowerShell scripts run correctly]` — `backend/scripts/*.ps1` were written to mirror the bash scripts but could not be executed here (no PowerShell on this Linux host); they are syntax-reviewed only.
 - `[VERIFY: OCR uploads]` — unchanged (see [§10.4](#104-ocr-is-not-wired-into-api-uploads)); no scanned PDF was uploaded here.
 
 ---
