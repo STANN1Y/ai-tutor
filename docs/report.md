@@ -433,8 +433,10 @@ Vite serves on `http://localhost:4300` with `strictPort: true`, and proxies `/ap
 Notes:
 
 - The scripts use the ambient `python3` and `npm`. If you created a virtualenv, **activate it before running them**, or the backend will miss its dependencies.
-- `clear-library.sh` deletes `state.db`, `chroma_db/`, and `processed_md/`; it does **not** delete `raw_materials/`.
-- Logs/PIDs go to `/tmp/margin-*.log` and `/tmp/margin-*.pid`.
+- `start-servers.sh` is idempotent: it starts a server only when it is neither tracked by a live PID file nor already listening on its port. If a port is busy without a matching PID file, it reports that and does not start a second (doomed) instance or truncate the running server's log.
+- `stop-servers.sh` checks that a tracked PID still looks like the expected process before killing it, kills the process tree (npm → sh → vite), and then sweeps any remaining listeners on ports 8000/4300 (via `ss`, `lsof`, or `fuser`). The sweep is port-scoped, so it never matches unrelated processes.
+- `clear-library.sh` resolves `DB_PATH`/`DATA_ROOT`/`CHROMA_ROOT` from the backend config (`.env` + environment) and falls back to the defaults under `backend/`; it also removes SQLite `-wal`/`-shm` sidecars. It deletes `state.db`, `chroma_db/`, and `processed_md/`; it does **not** delete `raw_materials/` (the CLI input directory).
+- Logs/PIDs go to `/tmp/margin-*.log` and `/tmp/margin-*.pid`. The PID file names are fixed, so two checkouts on the same machine share them (see [§10 minor observations](#minor-observations)).
 
 ### 6.5 Adding a first course
 
@@ -669,6 +671,7 @@ The following were corrected and re-verified (see [§13](#13-verification-log)):
 - `Database()` is instantiated in `main.py` and again in each router/service module; schema initialization is idempotent, but the pattern is redundant.
 - The explanation is streamed even if the user never reveals it; this costs tokens and can leak a worked answer if the UI state is bypassed.
 - `study_cache` rows are read but never pruned; there is no TTL or invalidation when a source changes.
+- `start-servers.sh`/`stop-servers.sh` use fixed `/tmp/margin-*.pid` paths, so two checkouts on the same machine would share PID files; the stop script's PID-ownership check limits the damage but does not fully isolate them.
 
 ---
 
